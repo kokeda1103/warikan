@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="割り勘">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>割り勘・精算</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif;background:#f6f7f9;color:#1f2937;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.wrap{max-width:640px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+@media (min-width:700px){.wrap{padding:32px 16px}}
+.card{background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+h1{font-size:20px;margin:0}
+h2{font-size:15px;margin:0 0 12px;color:#4b5563}
+.label{font-size:12px;color:#6b7280}
+.big{font-size:36px;font-weight:700;letter-spacing:-.02em}
+.mid{font-size:20px;font-weight:700}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.box{background:#f9fafb;border-radius:12px;padding:12px}
+.cm{color:#2563eb}.cp{color:#ea580c}
+.bar{display:flex;height:10px;border-radius:99px;overflow:hidden;background:#e5e7eb;margin:14px 0 6px}
+.bar .bm{background:#2563eb}.bar .bp{background:#ea580c}
+.settle{margin-top:14px;padding:16px;border-radius:12px;background:#f0fdf4;text-align:center}
+.settle.done{background:#f3f4f6}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+button{font:inherit;border:none;border-radius:10px;padding:12px;cursor:pointer}
+.seg button,.seg3 button{background:#f3f4f6;color:#374151;padding:12px 8px;font-weight:600;border:2px solid transparent;font-size:14px}
+.seg button.on.m,.seg3 button.on.m{background:#eff6ff;border-color:#2563eb;color:#2563eb}
+.seg button.on.p,.seg3 button.on.p{background:#fff7ed;border-color:#ea580c;color:#ea580c}
+.seg3 button.on.s{background:#f5f3ff;border-color:#7c3aed;color:#7c3aed}
+input,select{width:100%;font:inherit;padding:12px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font-size:16px;color:#1f2937}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.primary{width:100%;background:#111827;color:#fff;font-weight:700;font-size:16px;padding:14px}
+.sub{width:100%;background:#f3f4f6;color:#111827;font-weight:700;font-size:15px;padding:12px}
+.err{color:#dc2626;font-size:13px;margin:8px 0 0}
+.notice{background:#eff6ff;color:#1e40af;border-radius:12px;padding:12px;font-size:14px;line-height:1.6}
+.item{border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:10px;transition:background .6s,border-color .6s}
+.item.new{background:#fefce8;border-color:#facc15}
+.chip{display:inline-block;font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;color:#fff;margin-right:6px}
+.chip.m{background:#2563eb}.chip.p{background:#ea580c}.chip.s{background:#7c3aed}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.amt{font-size:20px;font-weight:700}
+.meta{font-size:12px;color:#6b7280;margin-top:4px}
+.acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.bs{background:#f3f4f6;color:#374151;padding:8px 12px;font-size:13px}
+.bd{background:#fee2e2;color:#b91c1c;padding:8px 12px;font-size:13px}
+.bp2{background:#2563eb;color:#fff;padding:8px 12px;font-size:13px}
+.muted{color:#6b7280;font-size:14px;text-align:center;padding:16px}
+.note{font-size:12px;color:#6b7280;margin-top:10px;line-height:1.6}
+.danger{background:#fff;color:#b91c1c;border:1px solid #fca5a5;width:100%;font-weight:600}
+.names{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.overlay{position:fixed;inset:0;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal{background:#fff;border-radius:16px;padding:20px;max-width:380px;width:100%}
+.modal .seg button{padding:16px 8px}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState, useEffect, useMemo, useRef} = React;
+
+// ---- 定数・保存キー ----
+const KEY = "warikan-v2";
+const ROLE_KEY = "warikan-role";           // この端末がAかBか（端末ごとに保存、同期しない）
+const CATS = ["食費","外食費","日用品","交通費","宿泊費","娯楽費","買い物","その他"];
+const MAX = 99999999;
+const APP_ID = "warikan";
+
+const yen = n => `${Number(n).toLocaleString("ja-JP")}円`;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const emptyData = () => ({
+  names: {A:{v:"", t:0}, B:{v:"", t:0}},  // 名前（新しい方を採用）
+  items: [],                                // 支払い
+  deleted: {}                               // 削除履歴 id -> 削除時刻（別端末の削除を反映するため）
+});
+const other = s => (s === "A" ? "B" : "A");
+
+function loadData(){
+  try{
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if(d && Array.isArray(d.items) && d.names && d.deleted) return d;
+  }catch(e){}
+  return emptyData();
+}
+function loadRole(){
+  try{ const r = localStorage.getItem(ROLE_KEY); if(r === "A" || r === "B") return r; }catch(e){}
+  return null;
+}
+
+// ---- 2つの記録をマージ（同じ支払いは新しい更新を採用、削除は両方に反映） ----
+function mergeData(local, remote){
+  const out = emptyData();
+  ["A","B"].forEach(s => {
+    const a = local.names[s] || {v:"", t:0};
+    const b = (remote.names && remote.names[s]) || {v:"", t:0};
+    out.names[s] = b.t > a.t ? b : a;
+  });
+  const del = {...local.deleted};
+  Object.keys(remote.deleted || {}).forEach(id => {
+    del[id] = Math.max(del[id] || 0, remote.deleted[id]);
+  });
+  const map = new Map();
+  [...local.items, ...(remote.items || [])].forEach(it => {
+    const cur = map.get(it.id);
+    if(!cur || (it.updatedAt || 0) > (cur.updatedAt || 0)) map.set(it.id, it);
+  });
+  out.items = [...map.values()]
+    .filter(it => !(del[it.id] && del[it.id] >= (it.updatedAt || 0)))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  out.deleted = del;
+  return out;
+}
+
+// ---- 精算計算（端末によらず同じ結果になるように、端数はA側を切り捨て・B側に加算） ----
+function calc(items, me){
+  const paid = {A:0, B:0}, owe = {A:0, B:0};
+  let total = 0, splitTotal = 0, odd = false;
+  items.forEach(i => {
+    total += i.amount;
+    paid[i.payer] += i.amount;
+    if(i.burden === "A") owe.A += i.amount;
+    else if(i.burden === "B") owe.B += i.amount;
+    else {
+      const a = Math.floor(i.amount / 2);
+      owe.A += a;
+      owe.B += i.amount - a;
+      splitTotal += i.amount;
+      if(i.amount % 2 === 1) odd = true;
+    }
+  });
+  return {
+    total, paid, owe, splitTotal, personalTotal: total - splitTotal, odd,
+    balance: paid[me] - owe[me]   // 正：相手が自分へ支払う / 負：自分が相手へ支払う
+  };
+}
+
+function parseAmount(v){
+  const s = String(v).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/[,，\s]/g, "").trim();
+  if(s === "") return {error:"金額を入力してください"};
+  if(!/^-?\d+$/.test(s)) return {error:"金額は半角数字の整数で入力してください"};
+  const n = Number(s);
+  if(n <= 0) return {error:"0円より大きい金額を入力してください"};
+  if(n > MAX) return {error:"金額が大きすぎます（9,999万円まで）"};
+  return {value:n};
+}
+
+function App(){
+  const [data, setData] = useState(loadData);
+  const [role, setRole] = useState(loadRole);      // "A" | "B" | null（未設定）
+  const [notice, setNotice] = useState("");
+  const fileRef = useRef(null);
+
+  const [payer, setPayer] = useState("A");
+  const [burden, setBurden] = useState("split");
+  const [cat, setCat] = useState(CATS[0]);
+  const [amt, setAmt] = useState("");
+  const [memo, setMemo] = useState("");
+  const [err, setErr] = useState("");
+  const [lastId, setLastId] = useState(null);
+  const [editId, setEditId] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [editErr, setEditErr] = useState("");
+
+  // role未設定なら、とりあえず画面上はAとして計算（モーダルで選んでもらう）
+  const me = role || "A";
+  const stats = useMemo(() => calc(data.items, me), [data.items, me]);
+  const label = s => data.names[s].v || (s === role ? "自分" : "相手");
+  const burdenLabel = b => b === "split" ? "割り勘" : `${label(b)}の分`;
+
+  useEffect(() => {
+    try{ localStorage.setItem(KEY, JSON.stringify(data)); }catch(e){}
+  }, [data]);
+
+  useEffect(() => {
+    if(!lastId) return;
+    const t = setTimeout(() => setLastId(null), 2500);
+    return () => clearTimeout(t);
+  }, [lastId]);
+
+  const chooseRole = r => {
+    try{ localStorage.setItem(ROLE_KEY, r); }catch(e){}
+    setRole(r);
+    setPayer(r);
+  };
+
+  const add = () => {
+    const p = parseAmount(amt);
+    if(p.error) return setErr(p.error);
+    const now = Date.now();
+    const item = {id: uid(), payer, burden, category: cat, amount: p.value, memo: memo.trim(), createdAt: now, updatedAt: now};
+    setData(d => ({...d, items: [item, ...d.items]}));
+    setLastId(item.id);
+    setAmt(""); setMemo(""); setErr("");
+  };
+
+  const startEdit = it => {
+    setEditId(it.id);
+    setDraft({payer: it.payer, burden: it.burden, category: it.category, amount: String(it.amount), memo: it.memo});
+    setEditErr("");
+  };
+
+  const saveEdit = id => {
+    const p = parseAmount(draft.amount);
+    if(p.error) return setEditErr(p.error);
+    const now = Date.now();
+    setData(d => ({...d, items: d.items.map(i => i.id === id
+      ? {...i, payer: draft.payer, burden: draft.burden, category: draft.category, amount: p.value, memo: draft.memo.trim(), updatedAt: now}
+      : i)}));
+    setEditId(null);
+    setLastId(id);
+  };
+
+  const remove = id => {
+    if(!window.confirm("この支払いを削除しますか？\n（相手の端末にも、次に読み込んだときに削除されます）")) return;
+    const now = Date.now();
+    setData(d => ({...d, items: d.items.filter(i => i.id !== id), deleted: {...d.deleted, [id]: now}}));
+    if(editId === id) setEditId(null);
+  };
+
+  const rename = (s, v) => setData(d => ({...d, names: {...d.names, [s]: {v, t: Date.now()}}}));
+
+  const resetAll = () => {
+    if(!window.confirm("すべての支払いデータを削除します。よろしいですか？")) return;
+    if(!window.confirm("本当に全件削除しますか？相手の端末にも次回の読み込みで反映されます。")) return;
+    const now = Date.now();
+    setData(d => {
+      const del = {...d.deleted};
+      d.items.forEach(i => { del[i.id] = now; });
+      return {...d, items: [], deleted: del};
+    });
+    setEditId(null);
+  };
+
+  // ---- 書き出し：ファイルを作って共有（スマホはLINEなどに直接送れる） ----
+  const exportData = async () => {
+    const payload = {app: APP_ID, version: 2, exportedAt: new Date().toISOString(), data};
+    const json = JSON.stringify(payload);
+    const name = `warikan-${new Date().toISOString().slice(0,10)}.json`;
+    const file = new File([json], name, {type: "application/json"});
+    try{
+      if(navigator.canShare && navigator.canShare({files: [file]})){
+        await navigator.share({files: [file], title: "割り勘データ"});
+        setNotice("データを書き出しました。相手に送ってください。");
+        return;
+      }
+    }catch(e){
+      if(e && e.name === "AbortError") return;   // 共有をキャンセルした場合
+    }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice("ファイルを保存しました。このファイルを相手に送ってください。");
+  };
+
+  // ---- 読み込み：相手のファイルを取り込み、マージ ----
+  const importFile = async e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if(!f) return;
+    try{
+      const obj = JSON.parse(await f.text());
+      if(!obj || obj.app !== APP_ID || !obj.data || !Array.isArray(obj.data.items)){
+        return setNotice("この割り勘データとして読み込めませんでした。");
+      }
+      const before = new Map(data.items.map(i => [i.id, i]));
+      const merged = mergeData(data, obj.data);
+      const after = new Map(merged.items.map(i => [i.id, i]));
+      let added = 0, updated = 0, removed = 0;
+      after.forEach((it, id) => {
+        if(!before.has(id)) added++;
+        else if(JSON.stringify(before.get(id)) !== JSON.stringify(it)) updated++;
+      });
+      before.forEach((_, id) => { if(!after.has(id)) removed++; });
+      setData(merged);
+      setNotice(`読み込みました：追加 ${added}件・更新 ${updated}件・削除 ${removed}件（${new Date(obj.exportedAt).toLocaleString("ja-JP")}時点のデータ）`);
+    }catch(err2){
+      setNotice("ファイルの読み込みに失敗しました。ファイルが壊れていないか確認してください。");
+    }
+  };
+
+  // ---- 精算結果 ----
+  const b = stats.balance;
+  const other2 = other(me);
+  const settleEl = stats.total === 0
+    ? <div className="settle done">支払いがまだありません</div>
+    : b === 0
+      ? <div className="settle done"><div className="mid">精算済み</div><div className="label">お互いの負担は同額です</div></div>
+      : <div className="settle">
+          <div className="label">精算</div>
+          <div className="mid">{b > 0 ? label(other2) : label(me)} から {b > 0 ? label(me) : label(other2)} へ</div>
+          <div className="big" style={{fontSize:32}}>{yen(Math.abs(b))}</div>
+          <div className="label">支払えば精算完了</div>
+        </div>;
+
+  const meRatio = stats.total ? (stats.paid[me] / stats.total) * 100 : 50;
+
+  return (
+    <div className="wrap">
+      {!role && (
+        <div className="overlay">
+          <div className="modal">
+            <h2>この端末はどちらですか？</h2>
+            <div className="note" style={{marginTop:0, marginBottom:12}}>
+              二人の端末で、それぞれ違う方を選んでください。あとから設定欄で変えられます。
+            </div>
+            <div className="seg">
+              <button className="on m" onClick={() => chooseRole("A")}>Aさん</button>
+              <button className="on p" onClick={() => chooseRole("B")}>Bさん</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <h1>割り勘・精算</h1>
+
+      {notice && <div className="notice" role="status" onClick={() => setNotice("")}>{notice}</div>}
+
+      {/* 精算サマリー */}
+      <section className="card">
+        <h2>精算サマリー</h2>
+        <div className="label">合計支払額</div>
+        <div className="big">{yen(stats.total)}</div>
+
+        <div className="grid2" style={{marginTop:14}}>
+          <div className="box">
+            <div className="label">割り勘の合計</div>
+            <div className="mid">{yen(stats.splitTotal)}</div>
+          </div>
+          <div className="box">
+            <div className="label">個人負担（立て替え等）の合計</div>
+            <div className="mid">{yen(stats.personalTotal)}</div>
+          </div>
+        </div>
+
+        <div className="grid2" style={{marginTop:12}}>
+          <div className="box">
+            <div className="label cm">{label(me)}の負担合計</div>
+            <div className="mid cm">{yen(stats.owe[me])}</div>
+          </div>
+          <div className="box">
+            <div className="label cp">{label(other2)}の負担合計</div>
+            <div className="mid cp">{yen(stats.owe[other2])}</div>
+          </div>
+        </div>
+        {stats.odd && <div className="note">割り勘の奇数金額で生じた1円の端数は、Bさん側の負担に含めています。</div>}
+
+        <div className="grid2" style={{marginTop:12}}>
+          <div className="box">
+            <div className="label cm">{label(me)}の支払合計</div>
+            <div className="mid cm">{yen(stats.paid[me])}</div>
+          </div>
+          <div className="box">
+            <div className="label cp">{label(other2)}の支払合計</div>
+            <div className="mid cp">{yen(stats.paid[other2])}</div>
+          </div>
+        </div>
+
+        <div className="bar">
+          <div className="bm" style={{width: meRatio + "%"}}></div>
+          <div className="bp" style={{width: (100 - meRatio) + "%"}}></div>
+        </div>
+        <div className="note">
+          {stats.total === 0 ? "まだ支払いがありません"
+            : stats.paid[me] === stats.paid[other2] ? "支払額は同じです"
+            : stats.paid[me] > stats.paid[other2]
+              ? `${label(me)}が${yen(stats.paid[me] - stats.paid[other2])}多く支払っています`
+              : `${label(other2)}が${yen(stats.paid[other2] - stats.paid[me])}多く支払っています`}
+        </div>
+
+        {settleEl}
+      </section>
+
+      {/* 支払い登録 */}
+      <section className="card">
+        <h2>支払いを登録</h2>
+
+        <div className="field">
+          <span className="label">支払った人</span>
+          <div className="seg">
+            <button className={payer === "A" ? "on m" : ""} onClick={() => setPayer("A")}>{label("A")}</button>
+            <button className={payer === "B" ? "on p" : ""} onClick={() => setPayer("B")}>{label("B")}</button>
+          </div>
+        </div>
+
+        <div className="field">
+          <span className="label">負担（誰の分か）</span>
+          <div className="seg3">
+            <button className={burden === "split" ? "on s" : ""} onClick={() => setBurden("split")}>割り勘</button>
+            <button className={burden === "A" ? "on m" : ""} onClick={() => setBurden("A")}>{label("A")}の分</button>
+            <button className={burden === "B" ? "on p" : ""} onClick={() => setBurden("B")}>{label("B")}の分</button>
+          </div>
+        </div>
+
+        <div className="field">
+          <label className="label" htmlFor="cat">支払い項目</label>
+          <select id="cat" value={cat} onChange={e => setCat(e.target.value)}>
+            {CATS.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+
+        <div className="field">
+          <label className="label" htmlFor="amt">金額（円）</label>
+          <input id="amt" type="text" inputMode="numeric" placeholder="例：3200"
+            value={amt} onChange={e => { setAmt(e.target.value); setErr(""); }}
+            onKeyDown={e => e.key === "Enter" && add()} />
+        </div>
+
+        <div className="field">
+          <label className="label" htmlFor="memo">メモ（任意）</label>
+          <input id="memo" type="text" placeholder="例：スーパーでの買い物" maxLength={60}
+            value={memo} onChange={e => setMemo(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && add()} />
+        </div>
+
+        <button className="primary" onClick={add}>登録する</button>
+        {err && <div className="err" role="alert">{err}</div>}
+      </section>
+
+      {/* 書き出し・読み込み */}
+      <section className="card">
+        <h2>相手と記録をまとめる</h2>
+        <div className="note" style={{marginTop:0, marginBottom:12}}>
+          「書き出し」で作ったファイルを相手に送り、相手は「読み込み」で取り込みます。二人の記録は重複せずにまとまります。
+        </div>
+        <div className="grid2">
+          <button className="sub" onClick={exportData}>書き出し（相手に送る）</button>
+          <button className="sub" onClick={() => fileRef.current && fileRef.current.click()}>読み込み（相手から受け取る）</button>
+        </div>
+        <input ref={fileRef} type="file" accept=".json,application/json" style={{display:"none"}} onChange={importFile} />
+      </section>
+
+      {/* 支払い一覧 */}
+      <section className="card">
+        <h2>支払い一覧（{data.items.length}件）</h2>
+        {data.items.length === 0 && <div className="muted">まだ登録がありません</div>}
+
+        {data.items.map(it => {
+          const isNew = it.id === lastId;
+          const isEdit = it.id === editId && draft;
+          const proxy = it.burden !== "split" && it.burden !== it.payer;
+          return (
+            <div key={it.id} className={"item" + (isNew ? " new" : "")}>
+              {isEdit ? (
+                <div>
+                  <div className="field">
+                    <span className="label">支払った人</span>
+                    <div className="seg">
+                      <button className={draft.payer === "A" ? "on m" : ""} onClick={() => setDraft({...draft, payer:"A"})}>{label("A")}</button>
+                      <button className={draft.payer === "B" ? "on p" : ""} onClick={() => setDraft({...draft, payer:"B"})}>{label("B")}</button>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <span className="label">負担（誰の分か）</span>
+                    <div className="seg3">
+                      <button className={draft.burden === "split" ? "on s" : ""} onClick={() => setDraft({...draft, burden:"split"})}>割り勘</button>
+                      <button className={draft.burden === "A" ? "on m" : ""} onClick={() => setDraft({...draft, burden:"A"})}>{label("A")}の分</button>
+                      <button className={draft.burden === "B" ? "on p" : ""} onClick={() => setDraft({...draft, burden:"B"})}>{label("B")}の分</button>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <span className="label">支払い項目</span>
+                    <select value={draft.category} onChange={e => setDraft({...draft, category: e.target.value})}>
+                      {CATS.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <span className="label">金額（円）</span>
+                    <input type="text" inputMode="numeric" value={draft.amount}
+                      onChange={e => { setDraft({...draft, amount: e.target.value}); setEditErr(""); }} />
+                  </div>
+                  <div className="field">
+                    <span className="label">メモ（任意）</span>
+                    <input type="text" maxLength={60} value={draft.memo}
+                      onChange={e => setDraft({...draft, memo: e.target.value})} />
+                  </div>
+                  {editErr && <div className="err" role="alert">{editErr}</div>}
+                  <div className="acts">
+                    <button className="bp2" onClick={() => saveEdit(it.id)}>保存</button>
+                    <button className="bs" onClick={() => setEditId(null)}>キャンセル</button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="row">
+                    <span><span className={"chip " + (it.payer === "A" ? "m" : "p")}>{label(it.payer)}が支払い</span></span>
+                    <span className="amt">{yen(it.amount)}</span>
+                  </div>
+                  <div className="row" style={{marginTop:6}}>
+                    <span>
+                      <span className={"chip " + (it.burden === "split" ? "s" : it.burden === "A" ? "m" : "p")}>{burdenLabel(it.burden)}</span>
+                      <span style={{fontWeight:600}}>{it.category}</span>
+                    </span>
+                  </div>
+                  {proxy && <div className="meta">{label(it.payer)}が{label(it.burden)}の分を立て替え</div>}
+                  {it.memo && <div style={{fontSize:14, marginTop:4}}>{it.memo}</div>}
+                  <div className="meta">登録：{new Date(it.createdAt).toLocaleString("ja-JP")}</div>
+                  <div className="acts">
+                    <button className="bs" onClick={() => startEdit(it)}>編集</button>
+                    <button className="bd" onClick={() => remove(it.id)}>削除</button>
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </section>
+
+      {/* 設定 */}
+      <section className="card">
+        <h2>設定</h2>
+        <div className="field">
+          <span className="label">この端末の人</span>
+          <div className="seg">
+            <button className={role === "A" ? "on m" : ""} onClick={() => chooseRole("A")}>Aさん</button>
+            <button className={role === "B" ? "on p" : ""} onClick={() => chooseRole("B")}>Bさん</button>
+          </div>
+        </div>
+        <div className="names">
+          <div className="field">
+            <label className="label cm" htmlFor="nm-a">Aさんの名前</label>
+            <input id="nm-a" value={data.names.A.v} placeholder="Aさん" maxLength={12} onChange={e => rename("A", e.target.value)} />
+          </div>
+          <div className="field">
+            <label className="label cp" htmlFor="nm-b">Bさんの名前</label>
+            <input id="nm-b" value={data.names.B.v} placeholder="Bさん" maxLength={12} onChange={e => rename("B", e.target.value)} />
+          </div>
+        </div>
+        <div className="note">
+          データはこの端末に保存されます。もう一方の端末とは「書き出し」「読み込み」でのみ同じ内容になります。
+        </div>
+        <div style={{marginTop:16}}>
+          <button className="danger" onClick={resetAll} disabled={data.items.length === 0}>全データを削除</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+
+// オフライン利用のためのサービスワーカー（https上で開いた場合のみ）
+if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
