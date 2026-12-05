@@ -22,7 +22,6 @@
 <div id="root"></div>
 
 <script>
-// Firebaseの接続情報（ウェブアプリの公開用設定。データ保護はFirestoreのルールで行う）
 firebase.initializeApp({
   apiKey: "AIzaSyCvPcUi5JRq9CJthNZl4oyaUCG7QWutZTo",
   authDomain: "warikan-b786a.firebaseapp.com",
@@ -34,18 +33,15 @@ firebase.initializeApp({
 const auth = firebase.auth();
 const db = firebase.firestore();
 
-// オフライン保存を有効化（端末に保存し、通信が戻ると自動で送信）
 db.enablePersistence({ synchronizeTabs: true }).catch(e => {
   console.warn("オフライン保存を有効にできませんでした:", e.code);
 });
 </script>
 
-<!-- 共通コンポーネント → 画面ロジックの順で読み込む -->
 <script type="text/babel" src="ui.jsx"></script>
 <script type="text/babel" src="app.jsx"></script>
 
 <script>
-// オフライン用のサービスワーカー（https上で開いた場合のみ）
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
