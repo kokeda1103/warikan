@@ -11,60 +11,80 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>割り勘・精算</title>
 <style>
+:root{--bg:#f3f4f8;--card:#fff;--ink:#111827;--sub:#6b7280;--line:#e5e7eb;--blue:#2563eb;--blue-soft:#eff6ff;--orange:#ea580c;--violet:#7c3aed;--green:#16a34a;--green-soft:#ecfdf5;--red:#dc2626}
 *{box-sizing:border-box}
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif;background:#f6f7f9;color:#1f2937;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-.wrap{max-width:640px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
-@media (min-width:700px){.wrap{padding:32px 16px}}
-.card{background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
-.head{display:flex;justify-content:space-between;align-items:center;gap:8px}
-h1{font-size:20px;margin:0}
-h2{font-size:15px;margin:0 0 12px;color:#4b5563}
-.label{font-size:12px;color:#6b7280}
-.big{font-size:36px;font-weight:700;letter-spacing:-.02em}
-.mid{font-size:20px;font-weight:700}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.box{background:#f9fafb;border-radius:12px;padding:12px}
-.cm{color:#2563eb}.cp{color:#ea580c}
-.bar{display:flex;height:10px;border-radius:99px;overflow:hidden;background:#e5e7eb;margin:14px 0 6px}
-.bar .bm{background:#2563eb}.bar .bp{background:#ea580c}
-.settle{margin-top:14px;padding:16px;border-radius:12px;background:#f0fdf4;text-align:center}
-.settle.done{background:#f3f4f6}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif;line-height:1.5;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.wrap{max-width:560px;margin:0 auto;padding:16px 16px 40px;display:flex;flex-direction:column;gap:14px}
+@media (min-width:700px){.wrap{padding:32px 16px 60px;gap:18px}}
+.card{background:var(--card);border-radius:20px;padding:20px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 4px 16px rgba(16,24,40,.05)}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 2px}
+h1{font-size:22px;margin:0;letter-spacing:-.01em}
+h2{font-size:14px;margin:0 0 14px;color:var(--sub);font-weight:700;letter-spacing:.02em}
+.label{font-size:12px;color:var(--sub);font-weight:600}
+.big{font-size:40px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1}
+.mid{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.box{background:#f8f9fb;border-radius:14px;padding:14px}
+.cm{color:var(--blue)}
+.cp{color:var(--orange)}
+.bar{display:flex;height:8px;border-radius:99px;overflow:hidden;background:var(--line);margin:16px 0 8px}
+.bar .bm{background:var(--blue)}
+.bar .bp{background:var(--orange)}
+.settle{margin-top:16px;padding:18px;border-radius:16px;background:var(--green-soft);text-align:center;border:1px solid #bbf7d0}
+.settle .mid{margin:4px 0}
+.settle.done{background:#f8f9fb;border-color:var(--line)}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .seg3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
-button{font:inherit;border:none;border-radius:10px;padding:12px;cursor:pointer}
-button:disabled{opacity:.5;cursor:default}
-.seg button,.seg3 button{background:#f3f4f6;color:#374151;padding:12px 8px;font-weight:600;border:2px solid transparent;font-size:14px}
-.seg button.on.m,.seg3 button.on.m{background:#eff6ff;border-color:#2563eb;color:#2563eb}
-.seg button.on.p,.seg3 button.on.p{background:#fff7ed;border-color:#ea580c;color:#ea580c}
-.seg3 button.on.s{background:#f5f3ff;border-color:#7c3aed;color:#7c3aed}
-input,select{width:100%;font:inherit;padding:12px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font-size:16px;color:#1f2937}
-.field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
-.primary{width:100%;background:#111827;color:#fff;font-weight:700;font-size:16px;padding:14px}
-.sub{background:#f3f4f6;color:#111827;font-weight:700;font-size:14px;padding:10px 12px}
-.err{color:#dc2626;font-size:13px;margin:8px 0 0}
-.notice{background:#eff6ff;color:#1e40af;border-radius:12px;padding:12px;font-size:14px;line-height:1.6;cursor:pointer}
-.item{border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin-bottom:10px;transition:background .6s,border-color .6s}
+button{font:inherit;border:none;border-radius:12px;padding:12px 14px;cursor:pointer;transition:transform .05s,background .15s}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.45;cursor:default}
+.seg button,.seg3 button{background:#f1f3f7;color:#374151;padding:12px 6px;font-weight:700;font-size:14px;border:2px solid transparent}
+.seg button.on.m,.seg3 button.on.m{background:var(--blue);color:#fff}
+.seg button.on.p,.seg3 button.on.p{background:var(--orange);color:#fff}
+.seg3 button.on.s{background:var(--violet);color:#fff}
+.seg button.on.k{background:var(--ink);color:#fff}
+input,select{width:100%;font:inherit;padding:12px 14px;border:1px solid #d7dce4;border-radius:12px;background:#fff;font-size:16px;color:var(--ink);outline:none;transition:border-color .15s,box-shadow .15s;appearance:none;-webkit-appearance:none}
+input[type=date]{min-height:48px;text-align:left}
+select{padding-right:36px;background-image:linear-gradient(45deg,transparent 50%,#6b7280 50%),linear-gradient(135deg,#6b7280 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+input:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.primary{width:100%;background:var(--ink);color:#fff;font-weight:700;font-size:16px;padding:15px;border-radius:14px}
+.primary:hover{background:#1f2937}
+.finish{width:100%;background:var(--green);color:#fff;font-weight:700;font-size:16px;padding:15px;border-radius:14px;margin-top:12px}
+.sub{background:#f1f3f7;color:var(--ink);font-weight:700;font-size:14px;padding:12px 14px}
+.err{color:var(--red);font-size:13px;margin:10px 0 0;font-weight:600}
+.notice{background:var(--blue-soft);color:#1e3a8a;border:1px solid #bfdbfe;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.6;cursor:pointer}
+.item{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px;transition:background .6s,border-color .6s}
 .item.new{background:#fefce8;border-color:#facc15}
-.chip{display:inline-block;font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;color:#fff;margin-right:6px}
-.chip.m{background:#2563eb}.chip.p{background:#ea580c}.chip.s{background:#7c3aed}
+.chip{display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;color:#fff;margin-right:6px;line-height:1.5}
+.chip.m{background:var(--blue)}
+.chip.p{background:var(--orange)}
+.chip.s{background:var(--violet)}
+.chip.g{background:var(--green)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.amt{font-size:20px;font-weight:700}
-.meta{font-size:12px;color:#6b7280;margin-top:4px}
-.acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-.bs{background:#f3f4f6;color:#374151;padding:8px 12px;font-size:13px}
-.bd{background:#fee2e2;color:#b91c1c;padding:8px 12px;font-size:13px}
-.bp2{background:#2563eb;color:#fff;padding:8px 12px;font-size:13px}
-.muted{color:#6b7280;font-size:14px;text-align:center;padding:16px}
-.note{font-size:12px;color:#6b7280;margin-top:10px;line-height:1.6}
-.danger{background:#fff;color:#b91c1c;border:1px solid #fca5a5;width:100%;font-weight:600}
-.names{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.status{font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;white-space:nowrap}
-.status.online{background:#dcfce7;color:#166534}
-.status.connecting{background:#f3f4f6;color:#4b5563}
-.status.error{background:#fee2e2;color:#b91c1c}
-.overlay{position:fixed;inset:0;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
-.modal{background:#fff;border-radius:16px;padding:20px;max-width:380px;width:100%}
-.modal .seg button{padding:16px 8px}
+.amt{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.meta{font-size:12px;color:var(--sub);margin-top:6px}
+.acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.bs{background:#f1f3f7;color:#374151;padding:8px 14px;font-size:13px;font-weight:700}
+.bd{background:#fff;color:var(--red);border:1px solid #fecaca;padding:8px 14px;font-size:13px;font-weight:700}
+.bp2{background:var(--blue);color:#fff;padding:8px 14px;font-size:13px;font-weight:700}
+.muted{color:var(--sub);font-size:14px;text-align:center;padding:20px}
+.note{font-size:12px;color:var(--sub);margin-top:10px;line-height:1.7}
+.danger{background:#fff;color:var(--red);border:1px solid #fecaca;width:100%;font-weight:700}
+.names{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.status{font-size:12px;font-weight:700;padding:5px 11px;border-radius:99px;white-space:nowrap}
+.status.online{background:var(--green-soft);color:#166534}
+.status.connecting{background:#f1f3f7;color:#4b5563}
+.status.error{background:#fef2f2;color:var(--red)}
+.dayhead{display:flex;justify-content:space-between;align-items:baseline;margin:18px 0 8px;font-size:13px;font-weight:700;color:#374151}
+.dayhead:first-of-type{margin-top:4px}
+.dayhead .sum{font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums}
+details.sett{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+details.sett summary{cursor:pointer;list-style:none}
+details.sett summary::-webkit-details-marker{display:none}
+.mini{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:8px 0;border-top:1px solid #f1f3f7}
+.mini:first-of-type{margin-top:12px}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -89,16 +109,11 @@ const auth = firebase.auth();
 const db = firebase.firestore();
 </script>
 <script type="text/babel">
-const {useState, useEffect, useMemo, useRef} = React;
+const {useState, useEffect, useMemo} = React;
 
-const ROOM_KEY = "warikan-room";   // 合言葉（この端末に保存。二回目以降は入力不要）
-const ROLE_KEY = "warikan-role";   // この端末がAかBか（端末ごと）
 const CATS = ["食費","外食費","日用品","交通費","宿泊費","娯楽費","買い物","その他"];
 const MAX = 99999999;
-
-const yen = n => `${Number(n).toLocaleString("ja-JP")}円`;
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const other = s => (s === "A" ? "B" : "A");
+const ROOM = "main";   // 利用者は許可された二人だけなので、部屋は一つ
 
 // Googleアカウントのメールアドレスで、AさんかBさんを自動で決める（小文字で比較）
 const ROLE_BY_EMAIL = {
@@ -106,12 +121,36 @@ const ROLE_BY_EMAIL = {
   "kenaihenglai84@gmail.com": "B"
 };
 
-function loadRole(){
-  try{ const r = localStorage.getItem(ROLE_KEY); if(r === "A" || r === "B") return r; }catch(e){}
-  return null;
-}
-function loadRoom(){
-  try{ return localStorage.getItem(ROOM_KEY) || null; }catch(e){ return null; }
+const yen = n => `${Number(n).toLocaleString("ja-JP")}円`;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const other = s => (s === "A" ? "B" : "A");
+
+// ---- 日付 ----
+const pad = n => String(n).padStart(2, "0");
+const toDateStr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayStr = () => toDateStr(new Date());
+const dateOf = it => it.date || toDateStr(new Date(it.createdAt));   // 日付がない昔のデータは登録日を使う
+const fmtDate = str => {
+  const [y, m, d] = str.split("-").map(Number);
+  const w = ["日","月","火","水","木","金","土"][new Date(y, m - 1, d).getDay()];
+  return `${y !== new Date().getFullYear() ? y + "年" : ""}${m}月${d}日（${w}）`;
+};
+const fmtDateTime = ms => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+// 日付ごとにまとめる（新しい日付が上、同じ日は新しい登録順）
+function groupByDate(list){
+  const map = new Map();
+  [...list]
+    .sort((a, b) => dateOf(b).localeCompare(dateOf(a)) || b.createdAt - a.createdAt)
+    .forEach(it => {
+      const k = dateOf(it);
+      if(!map.has(k)) map.set(k, []);
+      map.get(k).push(it);
+    });
+  return [...map.entries()];
 }
 
 // 精算計算（端末によらず同じ結果：端数の1円はB側に加算）
@@ -147,19 +186,28 @@ function parseAmount(v){
   return {value:n};
 }
 
+function validDate(v){ return /^\d{4}-\d{2}-\d{2}$/.test(v); }
+
+const roomRef = () => db.collection("rooms").doc(ROOM);
+const itemsCol = () => roomRef().collection("items");
+const settleCol = () => roomRef().collection("settlements");
+
 function App(){
-  const room = "main";   // 利用者は許可された二人だけなので、部屋は一つで十分
+  const [authUser, setAuthUser] = useState(undefined);  // undefined=確認中 / null=未ログイン / ユーザー
+  const role = authUser ? (ROLE_BY_EMAIL[(authUser.email || "").toLowerCase()] || null) : null;
+
   const [items, setItems] = useState([]);
+  const [settlements, setSettlements] = useState([]);
   const [names, setNames] = useState({A:"", B:""});
   const [status, setStatus] = useState("connecting");   // connecting | online | error
   const [notice, setNotice] = useState("");
-  const [authUser, setAuthUser] = useState(undefined);  // undefined=確認中 / null=未ログイン / ユーザー
-  const role = authUser ? (ROLE_BY_EMAIL[(authUser.email || "").toLowerCase()] || null) : null;
+  const [tab, setTab] = useState("open");                // open=未精算 / done=精算済み
 
   const [payer, setPayer] = useState("A");
   const [burden, setBurden] = useState("split");
   const [cat, setCat] = useState(CATS[0]);
   const [amt, setAmt] = useState("");
+  const [date, setDate] = useState(todayStr());
   const [memo, setMemo] = useState("");
   const [err, setErr] = useState("");
   const [lastId, setLastId] = useState(null);
@@ -168,49 +216,46 @@ function App(){
   const [editErr, setEditErr] = useState("");
 
   const me = role || "A";
-  const stats = useMemo(() => calc(items, me), [items, me]);
+  const partner = other(me);
+  const unsettled = useMemo(() => items.filter(i => !i.settledAt), [items]);
+  const stats = useMemo(() => calc(unsettled, me), [unsettled, me]);
   const label = s => names[s] || (s === role ? "自分" : "相手");
   const burdenLabel = b => b === "split" ? "割り勘" : `${label(b)}の分`;
-
-  // 部屋のデータをリアルタイム購読（匿名ログイン後に開始）
-  useEffect(() => {
-    if(!room || !authUser) return;
-    setStatus("connecting");
-    let unsubItems = null, unsubNames = null, unsubAuth = null;
-    const roomRef = db.collection("rooms").doc(room);
-
-    const start = () => {
-      unsubItems = roomRef.collection("items").orderBy("createdAt", "desc").onSnapshot(snap => {
-        setItems(snap.docs.map(d => ({id: d.id, ...d.data()})));
-        setStatus("online");
-      }, e => {
-        setStatus("error");
-        setNotice(e.code === "permission-denied" ? "このGoogleアカウントは利用が許可されていません。" : "データの取得に失敗しました。（" + e.code + "）");
-      });
-      unsubNames = roomRef.collection("meta").doc("names").onSnapshot(snap => {
-        const d = snap.data();
-        setNames({A: (d && d.A) || "", B: (d && d.B) || ""});
-      });
-    };
-
-    start();
-    return () => {
-      if(unsubAuth) unsubAuth();
-      if(unsubItems) unsubItems();
-      if(unsubNames) unsubNames();
-    };
-  }, [room, authUser]);
 
   // Googleログイン状態の監視
   useEffect(() => {
     return auth.onAuthStateChanged(u => setAuthUser(u || null));
   }, []);
 
+  // ログインしている間、データをリアルタイムで購読
+  useEffect(() => {
+    if(!authUser) return;
+    setStatus("connecting");
+    const unsubItems = itemsCol().onSnapshot(snap => {
+      setItems(snap.docs.map(d => ({id: d.id, ...d.data()})));
+      setStatus("online");
+    }, e => {
+      setStatus("error");
+      setNotice(e.code === "permission-denied" ? "このGoogleアカウントは利用が許可されていません。" : "データの取得に失敗しました。（" + e.code + "）");
+    });
+    const unsubSettle = settleCol().orderBy("createdAt", "desc").onSnapshot(snap => {
+      setSettlements(snap.docs.map(d => ({id: d.id, ...d.data()})));
+    }, () => {});
+    const unsubNames = roomRef().collection("meta").doc("names").onSnapshot(snap => {
+      const d = snap.data();
+      setNames({A: (d && d.A) || "", B: (d && d.B) || ""});
+    }, () => {});
+    return () => { unsubItems(); unsubSettle(); unsubNames(); };
+  }, [authUser]);
+
   useEffect(() => {
     if(!lastId) return;
     const t = setTimeout(() => setLastId(null), 2500);
     return () => clearTimeout(t);
   }, [lastId]);
+
+  // 役割が決まったら、支払った人の初期値を自分にする
+  useEffect(() => { if(role) setPayer(role); }, [role]);
 
   const signIn = async () => {
     const provider = new firebase.auth.GoogleAuthProvider();
@@ -228,22 +273,22 @@ function App(){
 
   const signOutGoogle = async () => {
     await auth.signOut();
-    setItems([]);
+    setItems([]); setSettlements([]);
     setStatus("connecting");
   };
-
-  const col = () => db.collection("rooms").doc(room).collection("items");
 
   const add = async () => {
     const p = parseAmount(amt);
     if(p.error) return setErr(p.error);
+    if(!validDate(date)) return setErr("日付を入力してください");
     const id = uid();
     const now = Date.now();
-    const item = {payer, burden, category: cat, amount: p.value, memo: memo.trim(), createdAt: now, updatedAt: now};
+    const item = {payer, burden, category: cat, amount: p.value, memo: memo.trim(), date, createdAt: now, updatedAt: now, settledAt: null, settlementId: null};
     setAmt(""); setMemo(""); setErr("");
     setLastId(id);
+    setTab("open");
     try{
-      await col().doc(id).set(item);
+      await itemsCol().doc(id).set(item);
     }catch(e){
       setNotice("登録に失敗しました。（" + e.code + "）");
     }
@@ -251,15 +296,16 @@ function App(){
 
   const startEdit = it => {
     setEditId(it.id);
-    setDraft({payer: it.payer, burden: it.burden, category: it.category, amount: String(it.amount), memo: it.memo || ""});
+    setDraft({payer: it.payer, burden: it.burden, category: it.category, amount: String(it.amount), memo: it.memo || "", date: dateOf(it)});
     setEditErr("");
   };
 
   const saveEdit = async id => {
     const p = parseAmount(draft.amount);
     if(p.error) return setEditErr(p.error);
+    if(!validDate(draft.date)) return setEditErr("日付を入力してください");
     try{
-      await col().doc(id).update({payer: draft.payer, burden: draft.burden, category: draft.category, amount: p.value, memo: draft.memo.trim(), updatedAt: Date.now()});
+      await itemsCol().doc(id).update({payer: draft.payer, burden: draft.burden, category: draft.category, amount: p.value, memo: draft.memo.trim(), date: draft.date, updatedAt: Date.now()});
       setEditId(null);
       setLastId(id);
     }catch(e){
@@ -270,7 +316,7 @@ function App(){
   const remove = async id => {
     if(!window.confirm("この支払いを削除しますか？\n（二人の画面から同時に消えます）")) return;
     try{
-      await col().doc(id).delete();
+      await itemsCol().doc(id).delete();
       if(editId === id) setEditId(null);
     }catch(e){
       setNotice("削除に失敗しました。（" + e.code + "）");
@@ -280,25 +326,73 @@ function App(){
   const rename = async (s, v) => {
     setNames(n => ({...n, [s]: v}));
     try{
-      await db.collection("rooms").doc(room).collection("meta").doc("names").set({[s]: v}, {merge: true});
+      await roomRef().collection("meta").doc("names").set({[s]: v}, {merge: true});
     }catch(e){
       setNotice("名前の保存に失敗しました。（" + e.code + "）");
     }
   };
 
+  // ---- 精算完了：未精算の支払いをまとめて「精算済み」にして、履歴を残す ----
+  const settle = async () => {
+    if(unsettled.length === 0) return;
+    const b = stats.balance;
+    let from = null, to = null, amount = 0;
+    if(b > 0){ from = partner; to = me; amount = b; }
+    else if(b < 0){ from = me; to = partner; amount = -b; }
+    const who = amount === 0 ? "差額なし" : `${label(from)} から ${label(to)} へ ${yen(amount)}`;
+    if(!window.confirm(`精算を完了にします。\n\n${unsettled.length}件／合計${yen(stats.total)}\n${who}\n\nこの支払いは「精算済み」に移り、集計は0円から始まります。\nよろしいですか？`)) return;
+    const sid = uid();
+    const now = Date.now();
+    try{
+      const refs = unsettled.map(i => itemsCol().doc(i.id));
+      for(let k = 0; k < refs.length; k += 450){
+        const batch = db.batch();
+        refs.slice(k, k + 450).forEach(r => batch.update(r, {settledAt: now, settlementId: sid}));
+        if(k === 0) batch.set(settleCol().doc(sid), {createdAt: now, from, to, amount, count: unsettled.length, total: stats.total, by: me});
+        await batch.commit();
+      }
+      setEditId(null);
+      setNotice(`精算を完了にしました（${who}）。`);
+    }catch(e){
+      setNotice("精算の更新に失敗しました。（" + e.code + "）");
+    }
+  };
+
+  // ---- 精算の取り消し：その精算の支払いを未精算に戻す ----
+  const undoSettle = async s => {
+    if(!window.confirm("この精算を取り消して、支払いを未精算に戻しますか？")) return;
+    try{
+      const targets = items.filter(i => i.settlementId === s.id);
+      const refs = targets.map(i => itemsCol().doc(i.id));
+      for(let k = 0; k < Math.max(refs.length, 1); k += 450){
+        const batch = db.batch();
+        refs.slice(k, k + 450).forEach(r => batch.update(r, {settledAt: null, settlementId: null}));
+        if(k + 450 >= refs.length) batch.delete(settleCol().doc(s.id));
+        await batch.commit();
+      }
+      setNotice("精算を取り消しました。");
+    }catch(e){
+      setNotice("取り消しに失敗しました。（" + e.code + "）");
+    }
+  };
+
   const resetAll = async () => {
-    if(!window.confirm("すべての支払いデータを削除します。よろしいですか？")) return;
+    if(!window.confirm("すべての支払いと精算履歴を削除します。よろしいですか？")) return;
     if(!window.confirm("本当に全件削除しますか？二人の画面から同時に消えます。")) return;
     try{
-      const batch = db.batch();
-      items.forEach(i => batch.delete(col().doc(i.id)));
-      await batch.commit();
+      const refs = [...items.map(i => itemsCol().doc(i.id)), ...settlements.map(s => settleCol().doc(s.id))];
+      for(let k = 0; k < refs.length; k += 450){
+        const batch = db.batch();
+        refs.slice(k, k + 450).forEach(r => batch.delete(r));
+        await batch.commit();
+      }
       setEditId(null);
     }catch(e){
       setNotice("全件削除に失敗しました。（" + e.code + "）");
     }
   };
 
+  // ---- ログイン前・権限なしの画面 ----
   if(authUser === undefined){
     return (
       <div className="wrap">
@@ -341,11 +435,10 @@ function App(){
 
   // ---- 精算結果 ----
   const b = stats.balance;
-  const partner = other(me);
   const settleEl = stats.total === 0
-    ? <div className="settle done">支払いがまだありません</div>
+    ? <div className="settle done">未精算の支払いはありません</div>
     : b === 0
-      ? <div className="settle done"><div className="mid">精算済み</div><div className="label">お互いの負担は同額です</div></div>
+      ? <div className="settle done"><div className="mid">差額なし</div><div className="label">お互いの負担は同額です</div></div>
       : <div className="settle">
           <div className="label">精算</div>
           <div className="mid">{b > 0 ? label(partner) : label(me)} から {b > 0 ? label(me) : label(partner)} へ</div>
@@ -355,6 +448,83 @@ function App(){
 
   const meRatio = stats.total ? (stats.paid[me] / stats.total) * 100 : 50;
   const statusText = {online: "同期中", connecting: "接続中…", error: "エラー"}[status];
+  const groups = groupByDate(unsettled);
+
+  // 1件分の表示（未精算：編集・削除あり／精算済み：表示のみ）
+  const renderItem = (it, readOnly) => {
+    const isNew = it.id === lastId;
+    const isEdit = !readOnly && it.id === editId && draft;
+    const proxy = it.burden !== "split" && it.burden !== it.payer;
+    return (
+      <div key={it.id} className={"item" + (isNew ? " new" : "")}>
+        {isEdit ? (
+          <div>
+            <div className="field">
+              <span className="label">支払った人</span>
+              <div className="seg">
+                <button className={draft.payer === "A" ? "on m" : ""} onClick={() => setDraft({...draft, payer:"A"})}>{label("A")}</button>
+                <button className={draft.payer === "B" ? "on p" : ""} onClick={() => setDraft({...draft, payer:"B"})}>{label("B")}</button>
+              </div>
+            </div>
+            <div className="field">
+              <span className="label">負担（誰の分か）</span>
+              <div className="seg3">
+                <button className={draft.burden === "split" ? "on s" : ""} onClick={() => setDraft({...draft, burden:"split"})}>割り勘</button>
+                <button className={draft.burden === "A" ? "on m" : ""} onClick={() => setDraft({...draft, burden:"A"})}>{label("A")}の分</button>
+                <button className={draft.burden === "B" ? "on p" : ""} onClick={() => setDraft({...draft, burden:"B"})}>{label("B")}の分</button>
+              </div>
+            </div>
+            <div className="field">
+              <span className="label">日付</span>
+              <input type="date" value={draft.date} onChange={e => setDraft({...draft, date: e.target.value})} />
+            </div>
+            <div className="field">
+              <span className="label">支払い項目</span>
+              <select value={draft.category} onChange={e => setDraft({...draft, category: e.target.value})}>
+                {CATS.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <span className="label">金額（円）</span>
+              <input type="text" inputMode="numeric" value={draft.amount}
+                onChange={e => { setDraft({...draft, amount: e.target.value}); setEditErr(""); }} />
+            </div>
+            <div className="field">
+              <span className="label">メモ（任意）</span>
+              <input type="text" maxLength={60} value={draft.memo}
+                onChange={e => setDraft({...draft, memo: e.target.value})} />
+            </div>
+            {editErr && <div className="err" role="alert">{editErr}</div>}
+            <div className="acts">
+              <button className="bp2" onClick={() => saveEdit(it.id)}>保存</button>
+              <button className="bs" onClick={() => setEditId(null)}>キャンセル</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="row">
+              <span><span className={"chip " + (it.payer === "A" ? "m" : "p")}>{label(it.payer)}が支払い</span></span>
+              <span className="amt">{yen(it.amount)}</span>
+            </div>
+            <div className="row" style={{marginTop:6}}>
+              <span>
+                <span className={"chip " + (it.burden === "split" ? "s" : it.burden === "A" ? "m" : "p")}>{burdenLabel(it.burden)}</span>
+                <span style={{fontWeight:600}}>{it.category}</span>
+              </span>
+            </div>
+            {proxy && <div className="meta">{label(it.payer)}が{label(it.burden)}の分を立て替え</div>}
+            {it.memo && <div style={{fontSize:14, marginTop:4}}>{it.memo}</div>}
+            {!readOnly && (
+              <div className="acts">
+                <button className="bs" onClick={() => startEdit(it)}>編集</button>
+                <button className="bd" onClick={() => remove(it.id)}>削除</button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="wrap">
@@ -365,9 +535,9 @@ function App(){
 
       {notice && <div className="notice" role="status" onClick={() => setNotice("")}>{notice}</div>}
 
-      {/* 精算サマリー */}
+      {/* 精算サマリー（未精算分） */}
       <section className="card">
-        <h2>精算サマリー</h2>
+        <h2>精算サマリー（未精算分）</h2>
         <div className="label">合計支払額</div>
         <div className="big">{yen(stats.total)}</div>
 
@@ -409,8 +579,8 @@ function App(){
           <div className="bm" style={{width: meRatio + "%"}}></div>
           <div className="bp" style={{width: (100 - meRatio) + "%"}}></div>
         </div>
-        <div className="note">
-          {stats.total === 0 ? "まだ支払いがありません"
+        <div className="note" style={{marginTop:0}}>
+          {stats.total === 0 ? "未精算の支払いはありません"
             : stats.paid[me] === stats.paid[partner] ? "支払額は同じです"
             : stats.paid[me] > stats.paid[partner]
               ? `${label(me)}が${yen(stats.paid[me] - stats.paid[partner])}多く支払っています`
@@ -418,6 +588,9 @@ function App(){
         </div>
 
         {settleEl}
+
+        <button className="finish" onClick={settle} disabled={unsettled.length === 0}>精算完了にする</button>
+        <div className="note">押すと、今の未精算の支払いがすべて「精算済み」に移り、集計は0円から始まります。間違えたときは「精算済み」から取り消せます。</div>
       </section>
 
       {/* 支払い登録 */}
@@ -442,6 +615,11 @@ function App(){
         </div>
 
         <div className="field">
+          <label className="label" htmlFor="date">日付</label>
+          <input id="date" type="date" value={date} onChange={e => { setDate(e.target.value); setErr(""); }} />
+        </div>
+
+        <div className="field">
           <label className="label" htmlFor="cat">支払い項目</label>
           <select id="cat" value={cat} onChange={e => setCat(e.target.value)}>
             {CATS.map(c => <option key={c} value={c}>{c}</option>)}
@@ -462,85 +640,72 @@ function App(){
             onKeyDown={e => e.key === "Enter" && add()} />
         </div>
 
-        <button className="primary" onClick={add} disabled={!role}>登録する</button>
+        <button className="primary" onClick={add}>登録する</button>
         {err && <div className="err" role="alert">{err}</div>}
       </section>
 
-      {/* 支払い一覧 */}
+      {/* 支払い一覧（未精算／精算済み） */}
       <section className="card">
-        <h2>支払い一覧（{items.length}件）</h2>
-        {status === "connecting" && items.length === 0 && <div className="muted">読み込み中…</div>}
-        {status !== "connecting" && items.length === 0 && <div className="muted">まだ登録がありません</div>}
+        <div className="seg" style={{marginBottom:14}}>
+          <button className={tab === "open" ? "on k" : ""} onClick={() => setTab("open")}>未精算（{unsettled.length}件）</button>
+          <button className={tab === "done" ? "on k" : ""} onClick={() => setTab("done")}>精算済み（{settlements.length}回）</button>
+        </div>
 
-        {items.map(it => {
-          const isNew = it.id === lastId;
-          const isEdit = it.id === editId && draft;
-          const proxy = it.burden !== "split" && it.burden !== it.payer;
-          return (
-            <div key={it.id} className={"item" + (isNew ? " new" : "")}>
-              {isEdit ? (
-                <div>
-                  <div className="field">
-                    <span className="label">支払った人</span>
-                    <div className="seg">
-                      <button className={draft.payer === "A" ? "on m" : ""} onClick={() => setDraft({...draft, payer:"A"})}>{label("A")}</button>
-                      <button className={draft.payer === "B" ? "on p" : ""} onClick={() => setDraft({...draft, payer:"B"})}>{label("B")}</button>
-                    </div>
-                  </div>
-                  <div className="field">
-                    <span className="label">負担（誰の分か）</span>
-                    <div className="seg3">
-                      <button className={draft.burden === "split" ? "on s" : ""} onClick={() => setDraft({...draft, burden:"split"})}>割り勘</button>
-                      <button className={draft.burden === "A" ? "on m" : ""} onClick={() => setDraft({...draft, burden:"A"})}>{label("A")}の分</button>
-                      <button className={draft.burden === "B" ? "on p" : ""} onClick={() => setDraft({...draft, burden:"B"})}>{label("B")}の分</button>
-                    </div>
-                  </div>
-                  <div className="field">
-                    <span className="label">支払い項目</span>
-                    <select value={draft.category} onChange={e => setDraft({...draft, category: e.target.value})}>
-                      {CATS.map(c => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <span className="label">金額（円）</span>
-                    <input type="text" inputMode="numeric" value={draft.amount}
-                      onChange={e => { setDraft({...draft, amount: e.target.value}); setEditErr(""); }} />
-                  </div>
-                  <div className="field">
-                    <span className="label">メモ（任意）</span>
-                    <input type="text" maxLength={60} value={draft.memo}
-                      onChange={e => setDraft({...draft, memo: e.target.value})} />
-                  </div>
-                  {editErr && <div className="err" role="alert">{editErr}</div>}
-                  <div className="acts">
-                    <button className="bp2" onClick={() => saveEdit(it.id)}>保存</button>
-                    <button className="bs" onClick={() => setEditId(null)}>キャンセル</button>
-                  </div>
+        {tab === "open" && (
+          <>
+            {status === "connecting" && unsettled.length === 0 && <div className="muted">読み込み中…</div>}
+            {status !== "connecting" && unsettled.length === 0 && <div className="muted">未精算の支払いはありません</div>}
+            {groups.map(([d, list]) => (
+              <div key={d}>
+                <div className="dayhead">
+                  <span>{fmtDate(d)}</span>
+                  <span className="sum">{list.length}件・{yen(list.reduce((n, i) => n + i.amount, 0))}</span>
                 </div>
-              ) : (
-                <>
-                  <div className="row">
-                    <span><span className={"chip " + (it.payer === "A" ? "m" : "p")}>{label(it.payer)}が支払い</span></span>
-                    <span className="amt">{yen(it.amount)}</span>
-                  </div>
-                  <div className="row" style={{marginTop:6}}>
-                    <span>
-                      <span className={"chip " + (it.burden === "split" ? "s" : it.burden === "A" ? "m" : "p")}>{burdenLabel(it.burden)}</span>
-                      <span style={{fontWeight:600}}>{it.category}</span>
-                    </span>
-                  </div>
-                  {proxy && <div className="meta">{label(it.payer)}が{label(it.burden)}の分を立て替え</div>}
-                  {it.memo && <div style={{fontSize:14, marginTop:4}}>{it.memo}</div>}
-                  <div className="meta">登録：{new Date(it.createdAt).toLocaleString("ja-JP")}</div>
+                {list.map(it => renderItem(it, false))}
+              </div>
+            ))}
+          </>
+        )}
+
+        {tab === "done" && (
+          <>
+            {settlements.length === 0 && <div className="muted">精算済みの履歴はまだありません</div>}
+            {settlements.map(s => {
+              const list = items.filter(i => i.settlementId === s.id);
+              const sg = groupByDate(list);
+              return (
+                <details key={s.id} className="sett">
+                  <summary>
+                    <div className="row">
+                      <span><span className="chip g">精算済み</span><span style={{fontWeight:700}}>{fmtDateTime(s.createdAt)}</span></span>
+                    </div>
+                    <div className="row" style={{marginTop:8}}>
+                      <span style={{fontSize:14}}>
+                        {s.amount === 0 ? "差額なし" : `${label(s.from)} から ${label(s.to)} へ`}
+                      </span>
+                      <span className="amt">{s.amount === 0 ? "—" : yen(s.amount)}</span>
+                    </div>
+                    <div className="meta">{s.count}件・合計{yen(s.total)}（タップで内訳）</div>
+                  </summary>
+                  {sg.map(([d, l]) => (
+                    <div key={d}>
+                      <div className="dayhead" style={{margin:"14px 0 4px"}}><span>{fmtDate(d)}</span></div>
+                      {l.map(it => (
+                        <div key={it.id} className="mini">
+                          <span>{it.category}・{label(it.payer)}が{burdenLabel(it.burden)}{it.memo ? "・" + it.memo : ""}</span>
+                          <span style={{fontWeight:700}}>{yen(it.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
                   <div className="acts">
-                    <button className="bs" onClick={() => startEdit(it)}>編集</button>
-                    <button className="bd" onClick={() => remove(it.id)}>削除</button>
+                    <button className="bd" onClick={() => undoSettle(s)}>この精算を取り消す</button>
                   </div>
-                </>
-              )}
-            </div>
-          );
-        })}
+                </details>
+              );
+            })}
+          </>
+        )}
       </section>
 
       {/* 設定 */}
@@ -557,13 +722,13 @@ function App(){
           </div>
         </div>
         <div className="note">
-          二人で同じ支払いデータを共有しています。
+          ログイン中：{authUser.email}（{role === "A" ? "Aさん" : "Bさん"}）。二人で同じ支払いデータを共有しています。
         </div>
         <div className="acts">
           <button className="sub" onClick={signOutGoogle}>Googleからログアウト</button>
         </div>
         <div style={{marginTop:16}}>
-          <button className="danger" onClick={resetAll} disabled={items.length === 0}>全データを削除</button>
+          <button className="danger" onClick={resetAll} disabled={items.length === 0 && settlements.length === 0}>全データを削除</button>
         </div>
       </section>
     </div>
