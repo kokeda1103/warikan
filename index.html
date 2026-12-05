@@ -1,50 +1,20 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="割り勘">
-<link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
-<title>割り勘・精算</title>
-<link rel="stylesheet" href="tokens.css">
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F8FAFC" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="割り勘" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>割り勘</title>
+  <script type="module" crossorigin src="./assets/index-L4-AdQaY.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-0Lfo4nqi.css">
 </head>
 <body>
-<div id="root"></div>
-
-<script>
-firebase.initializeApp({
-  apiKey: "AIzaSyCvPcUi5JRq9CJthNZl4oyaUCG7QWutZTo",
-  authDomain: "warikan-b786a.firebaseapp.com",
-  projectId: "warikan-b786a",
-  storageBucket: "warikan-b786a.firebasestorage.app",
-  messagingSenderId: "983438875360",
-  appId: "1:983438875360:web:a9d358ba7f8d2270170e85"
-});
-const auth = firebase.auth();
-const db = firebase.firestore();
-
-db.enablePersistence({ synchronizeTabs: true }).catch(e => {
-  console.warn("オフライン保存を有効にできませんでした:", e.code);
-});
-</script>
-
-<script type="text/babel" src="ui.jsx"></script>
-<script type="text/babel" src="app.jsx"></script>
-
-<script>
-if("serviceWorker" in navigator && location.protocol.startsWith("http")){
-  navigator.serviceWorker.register("sw.js").catch(() => {});
-}
-</script>
+  <div id="root"></div>
 </body>
 </html>
