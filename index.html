@@ -55,6 +55,7 @@ input:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,9
 .sub{background:#f1f3f7;color:var(--ink);font-weight:700;font-size:14px;padding:12px 14px}
 .err{color:var(--red);font-size:13px;margin:10px 0 0;font-weight:600}
 .notice{background:var(--blue-soft);color:#1e3a8a;border:1px solid #bfdbfe;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.6;cursor:pointer}
+.notice.undo{cursor:default;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .item{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px;transition:background .6s,border-color .6s}
 .item.new{background:#fefce8;border-color:#facc15}
 .chip{display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;color:#fff;margin-right:6px;line-height:1.5}
@@ -107,6 +108,11 @@ firebase.initializeApp({
 });
 const auth = firebase.auth();
 const db = firebase.firestore();
+
+// オフライン保存を有効化（端末に保存し、通信が戻ると自動で送信）
+db.enablePersistence({ synchronizeTabs: true }).catch(e => {
+  console.warn("オフライン保存を有効にできませんでした:", e.code);
+});
 </script>
 <script type="text/babel">
 const {useState, useEffect, useMemo} = React;
@@ -199,8 +205,10 @@ function App(){
   const [items, setItems] = useState([]);
   const [settlements, setSettlements] = useState([]);
   const [names, setNames] = useState({A:"", B:""});
+  const [nameDraft, setNameDraft] = useState({A:"", B:""});   // 入力中の名前（離れたときに保存）
   const [status, setStatus] = useState("connecting");   // connecting | online | error
   const [notice, setNotice] = useState("");
+  const [undoItem, setUndoItem] = useState(null);       // 直前に削除した支払い（一定時間だけ元に戻せる）
   const [tab, setTab] = useState("open");                // open=未精算 / done=精算済み
 
   const [payer, setPayer] = useState("A");
@@ -221,6 +229,8 @@ function App(){
   const stats = useMemo(() => calc(unsettled, me), [unsettled, me]);
   const label = s => names[s] || (s === role ? "自分" : "相手");
   const burdenLabel = b => b === "split" ? "割り勘" : `${label(b)}の分`;
+  // 最新の精算（精算履歴は新しい順）。取り消せるのはこれだけ
+  const latestSettlementId = settlements.length > 0 ? settlements[0].id : null;
 
   // Googleログイン状態の監視
   useEffect(() => {
@@ -248,11 +258,22 @@ function App(){
     return () => { unsubItems(); unsubSettle(); unsubNames(); };
   }, [authUser]);
 
+  // 相手側で名前が変わったときは入力欄にも反映する
+  useEffect(() => { setNameDraft(d => ({...d, A: names.A})); }, [names.A]);
+  useEffect(() => { setNameDraft(d => ({...d, B: names.B})); }, [names.B]);
+
   useEffect(() => {
     if(!lastId) return;
     const t = setTimeout(() => setLastId(null), 2500);
     return () => clearTimeout(t);
   }, [lastId]);
+
+  // 削除の取り消し：5秒経つと元に戻せなくなる
+  useEffect(() => {
+    if(!undoItem) return;
+    const t = setTimeout(() => setUndoItem(null), 5000);
+    return () => clearTimeout(t);
+  }, [undoItem]);
 
   // 役割が決まったら、支払った人の初期値を自分にする
   useEffect(() => { if(role) setPayer(role); }, [role]);
@@ -274,6 +295,7 @@ function App(){
   const signOutGoogle = async () => {
     await auth.signOut();
     setItems([]); setSettlements([]);
+    setUndoItem(null);
     setStatus("connecting");
   };
 
@@ -313,18 +335,37 @@ function App(){
     }
   };
 
+  // 削除：直後に「元に戻す」を5秒間表示する
   const remove = async id => {
     if(!window.confirm("この支払いを削除しますか？\n（二人の画面から同時に消えます）")) return;
+    const target = items.find(i => i.id === id);
     try{
       await itemsCol().doc(id).delete();
       if(editId === id) setEditId(null);
+      if(target){
+        const {id: _id, ...data} = target;
+        setUndoItem({id, data});
+      }
     }catch(e){
       setNotice("削除に失敗しました。（" + e.code + "）");
     }
   };
 
-  const rename = async (s, v) => {
-    setNames(n => ({...n, [s]: v}));
+  const undoDelete = async () => {
+    if(!undoItem) return;
+    const {id, data} = undoItem;
+    setUndoItem(null);
+    try{
+      await itemsCol().doc(id).set(data);
+    }catch(e){
+      setNotice("元に戻せませんでした。（" + e.code + "）");
+    }
+  };
+
+  // 名前は入力欄から離れたときだけ保存する
+  const saveName = async s => {
+    const v = nameDraft[s].trim();
+    if(v === names[s]) return;
     try{
       await roomRef().collection("meta").doc("names").set({[s]: v}, {merge: true});
     }catch(e){
@@ -358,8 +399,12 @@ function App(){
     }
   };
 
-  // ---- 精算の取り消し：その精算の支払いを未精算に戻す ----
+  // ---- 精算の取り消し：最新の精算だけ可能。その精算の支払いを未精算に戻す ----
   const undoSettle = async s => {
+    if(s.id !== latestSettlementId){
+      setNotice("後の精算があるため、この精算は取り消せません。");
+      return;
+    }
     if(!window.confirm("この精算を取り消して、支払いを未精算に戻しますか？")) return;
     try{
       const targets = items.filter(i => i.settlementId === s.id);
@@ -387,6 +432,7 @@ function App(){
         await batch.commit();
       }
       setEditId(null);
+      setUndoItem(null);
     }catch(e){
       setNotice("全件削除に失敗しました。（" + e.code + "）");
     }
@@ -534,6 +580,12 @@ function App(){
       </div>
 
       {notice && <div className="notice" role="status" onClick={() => setNotice("")}>{notice}</div>}
+      {undoItem && (
+        <div className="notice undo" role="status">
+          <span>支払いを削除しました</span>
+          <button className="bp2" onClick={undoDelete}>元に戻す</button>
+        </div>
+      )}
 
       {/* 精算サマリー（未精算分） */}
       <section className="card">
@@ -590,7 +642,7 @@ function App(){
         {settleEl}
 
         <button className="finish" onClick={settle} disabled={unsettled.length === 0}>精算完了にする</button>
-        <div className="note">押すと、今の未精算の支払いがすべて「精算済み」に移り、集計は0円から始まります。間違えたときは「精算済み」から取り消せます。</div>
+        <div className="note">押すと、今の未精算の支払いがすべて「精算済み」に移り、集計は0円から始まります。間違えたときは「精算済み」から取り消せます（最新の精算のみ）。</div>
       </section>
 
       {/* 支払い登録 */}
@@ -673,6 +725,7 @@ function App(){
             {settlements.map(s => {
               const list = items.filter(i => i.settlementId === s.id);
               const sg = groupByDate(list);
+              const isLatest = s.id === latestSettlementId;
               return (
                 <details key={s.id} className="sett">
                   <summary>
@@ -699,7 +752,9 @@ function App(){
                     </div>
                   ))}
                   <div className="acts">
-                    <button className="bd" onClick={() => undoSettle(s)}>この精算を取り消す</button>
+                    {isLatest
+                      ? <button className="bd" onClick={() => undoSettle(s)}>この精算を取り消す</button>
+                      : <div className="note" style={{marginTop:0}}>後の精算があるため、この精算は取り消せません</div>}
                   </div>
                 </details>
               );
@@ -714,11 +769,15 @@ function App(){
         <div className="names">
           <div className="field">
             <label className="label cm" htmlFor="nm-a">Aさんの名前</label>
-            <input id="nm-a" value={names.A} placeholder="Aさん" maxLength={12} onChange={e => rename("A", e.target.value)} />
+            <input id="nm-a" value={nameDraft.A} placeholder="Aさん" maxLength={12}
+              onChange={e => setNameDraft({...nameDraft, A: e.target.value})}
+              onBlur={() => saveName("A")} />
           </div>
           <div className="field">
             <label className="label cp" htmlFor="nm-b">Bさんの名前</label>
-            <input id="nm-b" value={names.B} placeholder="Bさん" maxLength={12} onChange={e => rename("B", e.target.value)} />
+            <input id="nm-b" value={nameDraft.B} placeholder="Bさん" maxLength={12}
+              onChange={e => setNameDraft({...nameDraft, B: e.target.value})}
+              onBlur={() => saveName("B")} />
           </div>
         </div>
         <div className="note">
