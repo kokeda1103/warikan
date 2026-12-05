@@ -197,7 +197,6 @@ function App(){
 
   // Googleログイン状態の監視
   useEffect(() => {
-    auth.getRedirectResult().catch(e => setNotice("ログインに失敗しました。（" + e.code + "）"));
     return auth.onAuthStateChanged(u => setAuthUser(u || null));
   }, []);
 
@@ -213,11 +212,10 @@ function App(){
     try{
       await auth.signInWithPopup(provider);
     }catch(e){
-      if(e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment"){
-        return auth.signInWithRedirect(provider);
-      }
-      if(e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request"){
-        setNotice("ログインに失敗しました。Firebaseの承認済みドメインにGitHub Pagesのドメインがあるか確認してください。（" + e.code + "）");
+      if(e.code === "auth/popup-blocked"){
+        setNotice("ログイン用のポップアップがブロックされました。ブラウザの設定でこのサイトのポップアップを許可して、もう一度押してください。");
+      } else if(e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request"){
+        setNotice("ログインに失敗しました。LINEなどのアプリ内ブラウザではなく、SafariやChromeで開き直してください。（" + e.code + "）");
       }
     }
   };
