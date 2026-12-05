@@ -10,7 +10,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>割り勘・精算</title>
-<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="tokens.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -41,7 +41,7 @@ db.enablePersistence({ synchronizeTabs: true }).catch(e => {
 </script>
 
 <!-- 共通コンポーネント → 画面ロジックの順で読み込む -->
-<script type="text/babel" src="components/ui.jsx"></script>
+<script type="text/babel" src="ui.jsx"></script>
 <script type="text/babel" src="app.jsx"></script>
 
 <script>
