@@ -122,12 +122,26 @@ input[type=date].input{text-align:left}
 .notice-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;cursor:default}
 .notice-row .btn-primary{background:var(--bg);color:var(--ink)}
 
-/* ---- 状態表示 ---- */
-.status{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:600;color:var(--text-sub);white-space:nowrap;letter-spacing:.12em;text-transform:uppercase}
-.status-dot{width:6px;height:6px;border-radius:50%;background:var(--text-hint)}
-.status.online .status-dot{background:var(--ink)}
-.status.error{color:var(--ink)}
-.status.error .status-dot{background:var(--ink);box-shadow:0 0 0 3px var(--line)}
+/* ---- 状態表示（ここだけ控えめな色を使用。文字でも状態がわかる） ---- */
+.status{
+  display:inline-flex;align-items:center;gap:7px;
+  font-size:12px;font-weight:600;letter-spacing:.04em;white-space:nowrap;
+  padding:5px 12px;border-radius:99px;
+  background:var(--bg-sub);color:var(--text-sub);
+}
+.status-dot{width:7px;height:7px;border-radius:50%;background:var(--text-hint)}
+
+/* 同期中：薄い緑 */
+.status.online{background:#ECFDF5;color:#166534}
+.status.online .status-dot{background:#16A34A;box-shadow:0 0 0 3px rgba(22,163,74,.18)}
+
+/* 接続中：グレーの点がゆっくり点滅 */
+.status.connecting .status-dot{animation:statusPulse 1.4s ease-in-out infinite}
+@keyframes statusPulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* エラー：薄い赤 */
+.status.error{background:#FEF2F2;color:#B91C1C}
+.status.error .status-dot{background:#DC2626}
 
 /* ---- 精算（ヒーロー：黒い面で最も目立たせる） ---- */
 .settle-hero{background:var(--ink);color:var(--bg);border-radius:var(--radius-card);padding:28px 22px;text-align:center}
