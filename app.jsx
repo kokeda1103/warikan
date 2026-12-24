@@ -522,16 +522,16 @@ function App(){
 
   if(authUser === undefined){
     return (
-      <div className="wrap">
-        <h1 className="title">割り勘・精算</h1>
+      <div className="wrap auth-wrap">
+        <h1 className="title">waRikan</h1>
         <Card><div className="muted">確認中…</div></Card>
       </div>
     );
   }
   if(authUser === null){
     return (
-      <div className="wrap">
-        <h1 className="title">割り勘・精算</h1>
+      <div className="wrap auth-wrap">
+        <h1 className="title">waRikan</h1>
         {notice && <Notice onDismiss={() => setNotice("")}>{notice}</Notice>}
         <Card title="ログイン">
           <p className="note" style={{marginTop:0, marginBottom:16}}>
@@ -544,8 +544,8 @@ function App(){
   }
   if(!role){
     return (
-      <div className="wrap">
-        <h1 className="title">割り勘・精算</h1>
+      <div className="wrap auth-wrap">
+        <h1 className="title">waRikan</h1>
         <Card title="利用できないアカウントです">
           <p className="note" style={{marginTop:0, marginBottom:16}}>
             このGoogleアカウントは、二人の部屋に登録されていません。
@@ -558,14 +558,24 @@ function App(){
 
   const b = stats.balance;
   const settleEl = stats.total === 0
-    ? <div className="settle-hero done"><div className="label">未精算の支払いはありません</div></div>
+    ? <div className="settle-hero done">
+        <div className="done-icon"><Icon name="check" size={28} /></div>
+        <div className="label" style={{marginTop:12}}>精算結果</div>
+        <div className="amount-m">すべて精算済みです</div>
+        <div className="sub-note">未精算の支払いはありません</div>
+      </div>
     : b === 0
-      ? <div className="settle-hero done"><div className="amount-m">差額なし</div><div className="label" style={{marginTop:4}}>お互いの負担は同額です</div></div>
+      ? <div className="settle-hero done">
+          <div className="done-icon"><Icon name="check" size={28} /></div>
+          <div className="label" style={{marginTop:12}}>精算結果</div>
+          <div className="amount-m">差額はありません</div>
+          <div className="sub-note">お互いの負担は同額です。送金はいりません</div>
+        </div>
       : <div className="settle-hero">
-          <div className="label">精算</div>
+          <div className="label">精算結果</div>
           <div className="lead">{b > 0 ? label(partner) : label(me)} から {b > 0 ? label(me) : label(partner)} へ</div>
           <div className="amount-xl">{yen(Math.abs(b))}</div>
-          <div className="label">支払えば精算完了</div>
+          <div className="sub-note">送れば精算完了です</div>
         </div>;
 
   const meRatio = stats.total ? (stats.paid[me] / stats.total) * 100 : 50;
@@ -615,15 +625,18 @@ function App(){
         ) : (
           <>
             <div className="item-top">
-              <Chip tone={payerTone(it.payer)}>{label(it.payer)}が支払い</Chip>
+              <span className="item-icon" aria-hidden="true">{it.category.slice(0, 1)}</span>
+              <div className="item-main">
+                <div className="item-title">{it.memo || it.category}</div>
+                <div className="item-meta">
+                  <Chip tone={payerTone(it.payer)}>{label(it.payer)}が支払い</Chip>
+                  <Chip tone={burdenTone(it.burden)}>{burdenLabel(it.burden)}</Chip>
+                  {it.memo && <span className="item-cat">{it.category}</span>}
+                </div>
+              </div>
               <span className="amount-s">{yen(it.amount)}</span>
             </div>
-            <div className="item-meta">
-              <Chip tone={burdenTone(it.burden)}>{burdenLabel(it.burden)}</Chip>
-              <span className="item-cat">{it.category}</span>
-            </div>
             {proxy && <div className="item-note">{label(it.payer)}が{label(it.burden)}の分を立て替え</div>}
-            {it.memo && <div className="item-memo">{it.memo}</div>}
             {!readOnly && (
               <div className="acts">
                 <Button variant="secondary" small className="icon-btn" disabled={!!busy} onClick={() => startEdit(it)}>
@@ -646,7 +659,7 @@ function App(){
   return (
     <div className="wrap">
       <div className="head">
-        <h1 className="title">割り勘・精算</h1>
+        <h1 className="title">waRikan</h1>
         <span className={"status " + status}><span className="status-dot"></span>{statusText}</span>
       </div>
 
@@ -691,9 +704,9 @@ function App(){
         </Card>
       )}
 
-      <Card>
+      <Card className="settle-card">
         {settleEl}
-        <div style={{marginTop:12}}>
+        <div className="settle-actions">
           <Button variant="primary" block onClick={settle} disabled={unsettled.length === 0 || !!busy || !!pendingSettlement}>
             <Icon name="check" />{busy === "settle" ? "提案中…" : "精算を提案する"}
           </Button>
@@ -701,7 +714,7 @@ function App(){
         </div>
       </Card>
 
-      <Card title="精算サマリー（未精算分）">
+      <Card title="未精算分のサマリー">
         <div className="label">合計支払額</div>
         <div className="amount-xl" style={{marginBottom:14}}>{yen(stats.total)}</div>
         <div className="stats">
@@ -747,7 +760,7 @@ function App(){
         </Card>
       )}
 
-      <Card title="支払いを登録">
+      <Card title="支払いを追加">
         <Field label="支払った人">
           <Segment value={payer} onChange={setPayer}
             options={[{value:"A", label: label("A")}, {value:"B", label: label("B")}]} />
@@ -782,7 +795,7 @@ function App(){
         </div>
       </Card>
 
-      <Card>
+      <Card className="list-card">
         <div className="tabs">
           <Segment value={tab} onChange={setTab}
             options={[
