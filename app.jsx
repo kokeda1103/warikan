@@ -240,6 +240,7 @@ const OCR_STORE_CANDIDATES = [
   {name: "イオン", aliases: ["AEON"]},
   {name: "ドン・キホーテ", aliases: ["ドンキホーテ", "ドンキ", "DONQUIJOTE", "MEGAドン・キホーテ", "メガドンキ"]},
   {name: "ダイレックス", aliases: ["DIREX"]},
+  {name: "マックスバリュ", aliases: ["MAXVALU", "マックスバリュー"]},
   {name: "ローソン", aliases: ["LAWSON"]},
   {name: "セブン-イレブン", aliases: ["セブンイレブン", "7-ELEVEN", "SEVENELEVEN", "セブン"]},
   {name: "はま寿司", aliases: ["はまずし"]},
@@ -258,6 +259,11 @@ const OCR_STORE_CANDIDATES = [
   {name: "ダイレックス岩見店", aliases: []},
   {name: "ダイレックス滑石店", aliases: []},
   {name: "ダイレックス若葉町店", aliases: []},
+  {name: "マックスバリュ琴海店", aliases: ["マックスバリュ琴海"]},
+  {name: "メルクス長崎店", aliases: ["マックスバリュメルクス長崎店", "MVメルクス長崎店", "メルクス長崎"]},
+  {name: "マックスバリュ南長崎店", aliases: ["マックスバリュ南長崎"]},
+  {name: "マックスバリュ本原店", aliases: ["マックスバリュ本原"]},
+  {name: "マックスバリュ新大工町ファンスクエア店", aliases: ["マックスバリュ新大工町店", "マックスバリュ新大工町"]},
   {name: "はま寿司 長崎浜町店", aliases: ["はま寿司長崎浜町店"]},
   {name: "はま寿司 長崎小ヶ倉店", aliases: ["はま寿司長崎小ヶ倉店"]},
   {name: "マクドナルド長崎家野町店", aliases: []},
@@ -339,6 +345,42 @@ function storeMatchAllowed(dist, targetNorm, aliasNorm){
   return false;
 }
 
+function commonPrefixLength(a, b){
+  const A = [...a], B = [...b];
+  let i = 0;
+  while(i < A.length && i < B.length && A[i] === B[i]) i++;
+  return i;
+}
+
+// 後半が数字・記号混じりに大きく崩れても、前半（チェーン＋地名）が長く一致し、
+// 候補が1店に絞れる場合だけその店名へ寄せる。
+// 例：マックスバリュ新大工町7ッメ217店 → マックスバリュ新大工町ファンスクエア店
+function findPrefixStore(norm, candidates){
+  const normLen = [...norm].length;
+  const perName = new Map();
+  candidates.forEach(cand => {
+    if(cand.memo) return;
+    [cand.name, ...cand.aliases].forEach(alias => {
+      const aliasNorm = normalizeStoreName(alias);
+      const aliasLen = [...aliasNorm].length;
+      const prefix = commonPrefixLength(norm, aliasNorm);
+      const suffix = norm.slice(prefix);
+      if(prefix < 9) return;
+      if(prefix < aliasLen * 0.55 || prefix < normLen * 0.5) return;
+      if(aliasLen - prefix < 1 || normLen - prefix < 3) return;
+      // 崩れた後半らしい形（数字混じり、または「店」で終わる）だけに限定する
+      if(!/\d/.test(suffix) && !suffix.endsWith("店") && !suffix.endsWith("てん")) return;
+      const prev = perName.get(cand.name);
+      if(!prev || prefix > prev.prefix) perName.set(cand.name, {cand, prefix});
+    });
+  });
+  const ranked = [...perName.values()].sort((a, b) => b.prefix - a.prefix);
+  if(ranked.length === 0) return null;
+  // 同じくらい前半が合う候補が複数あるときは誤補正を避ける
+  if(ranked.length > 1 && ranked[0].prefix - ranked[1].prefix < 3) return null;
+  return ranked[0].cand;
+}
+
 // 店名を候補へ補正する。近くなければ元のまま返す。
 // memoCandidates: 既存の支払いメモ（文字列配列）。よく使う表記ほど優先する。
 // 戻り値 {store, original, corrected}
@@ -398,6 +440,11 @@ function correctStoreName(store, memoCandidates){
     });
   });
 
+  // 全体が近い候補がない場合、前半一致ルールで崩れた後半ごと候補店名へ寄せる
+  if(!best || !best.isFull || best.dist > 2){
+    const prefixCand = findPrefixStore(norm, candidates);
+    if(prefixCand) return {store: prefixCand.name, original, corrected: prefixCand.name !== original};
+  }
   if(!best) return {store: original, original, corrected: false};
   let result;
   if(best.isFull){
