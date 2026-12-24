@@ -1,0 +1,957 @@
+// 割り勘・精算 v2（作業コピー・未デプロイ）
+// 変更点: UID判定 / 購読エラー表示と再購読 / 二重登録防止 / 同時編集の競合検知(version)
+//         CSV出力 / 精算の承認(proposed→confirmed) / 変更履歴(items/{id}/history)
+//         前回複製 / 検索・絞り込み / 月別集計 / 予算表示(meta/budget)
+// 既存構造 rooms/main/items, settlements, meta/names と互換。旧データ(version/statusなし)も読める。
+const {useState, useEffect, useMemo, useRef} = React;
+const {Icon, Button, Chip, Card, Segment, Field, Notice} = window.UI;
+
+const CATS = ["食費","外食費","日用品","交通費","宿泊費","娯楽費","買い物","その他"];
+const MAX = 99999999;
+const ROOM = "main";
+
+// Firebase UIDでAさん/Bさんを決める（メールアドレスは公開コードに書かない）
+const ROLE_BY_UID = {
+  "djLWxXg7BmcgxTITxlECoXljxpF3": "A",
+  "x425iaII7SUX1W4LjtfSuCqSELk2": "B"
+};
+
+const yen = n => `${Number(n).toLocaleString("ja-JP")}円`;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const other = s => (s === "A" ? "B" : "A");
+const versionOf = it => (typeof it.version === "number" ? it.version : 0);
+
+// ---- 日付 ----
+const pad = n => String(n).padStart(2, "0");
+const toDateStr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayStr = () => toDateStr(new Date());
+const monthStr = () => todayStr().slice(0, 7);
+const dateOf = it => it.date || toDateStr(new Date(it.createdAt));
+const monthOf = it => dateOf(it).slice(0, 7);
+const fmtDate = str => {
+  const [y, m, d] = str.split("-").map(Number);
+  const w = ["日","月","火","水","木","金","土"][new Date(y, m - 1, d).getDay()];
+  return `${y !== new Date().getFullYear() ? y + "年" : ""}${m}月${d}日（${w}）`;
+};
+const fmtDateTime = ms => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+function groupByDate(list){
+  const map = new Map();
+  [...list]
+    .sort((a, b) => dateOf(b).localeCompare(dateOf(a)) || b.createdAt - a.createdAt)
+    .forEach(it => {
+      const k = dateOf(it);
+      if(!map.has(k)) map.set(k, []);
+      map.get(k).push(it);
+    });
+  return [...map.entries()];
+}
+
+// 精算計算（端数の1円はB側に加算）
+function calc(items, me){
+  const paid = {A:0, B:0}, owe = {A:0, B:0};
+  let total = 0, splitTotal = 0, odd = false;
+  items.forEach(i => {
+    total += i.amount;
+    paid[i.payer] += i.amount;
+    if(i.burden === "A") owe.A += i.amount;
+    else if(i.burden === "B") owe.B += i.amount;
+    else {
+      const a = Math.floor(i.amount / 2);
+      owe.A += a;
+      owe.B += i.amount - a;
+      splitTotal += i.amount;
+      if(i.amount % 2 === 1) odd = true;
+    }
+  });
+  return {total, paid, owe, splitTotal, personalTotal: total - splitTotal, odd,
+    balance: paid[me] - owe[me]};
+}
+
+function parseAmount(v){
+  const s = String(v).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/[,，\s]/g, "").trim();
+  if(s === "") return {error:"金額を入力してください"};
+  if(!/^-?\d+$/.test(s)) return {error:"金額は半角数字の整数で入力してください"};
+  const n = Number(s);
+  if(n <= 0) return {error:"0円より大きい金額を入力してください"};
+  if(n > MAX) return {error:"金額が大きすぎます（9,999万円まで）"};
+  return {value:n};
+}
+function validDate(v){ return /^\d{4}-\d{2}-\d{2}$/.test(v); }
+
+// ---- CSV（UTF-8 BOM付き・Excelで文字化けしない） ----
+const csvCell = v => {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+};
+function downloadCsv(filename, rows){
+  const text = "\uFEFF" + rows.map(r => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  const blob = new Blob([text], {type: "text/csv;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const roomRef = () => db.collection("rooms").doc(ROOM);
+const itemsCol = () => roomRef().collection("items");
+const settleCol = () => roomRef().collection("settlements");
+const metaDoc = name => roomRef().collection("meta").doc(name);
+
+// 変更履歴に残すスナップショット（idは含めない）
+function snapshotOf(it){
+  return {
+    payer: it.payer, burden: it.burden, category: it.category, amount: it.amount,
+    memo: it.memo || "", date: dateOf(it), createdAt: it.createdAt,
+    updatedAt: it.updatedAt || it.createdAt, version: versionOf(it),
+    settledAt: it.settledAt || null, settlementId: it.settlementId || null
+  };
+}
+
+function App(){
+  const [authUser, setAuthUser] = useState(undefined);
+  const role = authUser ? (ROLE_BY_UID[authUser.uid] || null) : null;
+
+  const [items, setItems] = useState([]);
+  const [settlements, setSettlements] = useState([]);
+  const [names, setNames] = useState({A:"", B:""});
+  const [nameDraft, setNameDraft] = useState({A:"", B:""});
+  const [budget, setBudget] = useState({});          // {カテゴリ: 月予算}
+  const [budgetDraft, setBudgetDraft] = useState({});
+  const [status, setStatus] = useState("connecting");
+  const [syncError, setSyncError] = useState(null);  // {source, code}
+  const [subNonce, setSubNonce] = useState(0);       // 再購読トリガー
+  const [notice, setNotice] = useState("");
+  const [undoItem, setUndoItem] = useState(null);
+  const [tab, setTab] = useState("open");
+
+  const [payer, setPayer] = useState("A");
+  const [burden, setBurden] = useState("split");
+  const [cat, setCat] = useState(CATS[0]);
+  const [amt, setAmt] = useState("");
+  const [date, setDate] = useState(todayStr());
+  const [memo, setMemo] = useState("");
+  const [err, setErr] = useState("");
+  const [lastId, setLastId] = useState(null);
+  const [editId, setEditId] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [editErr, setEditErr] = useState("");
+
+  // 検索・絞り込み・月別
+  const [query, setQuery] = useState("");
+  const [filterCat, setFilterCat] = useState("all");
+  const [filterPayer, setFilterPayer] = useState("all");
+  const [month, setMonth] = useState(monthStr());
+
+  // 二重実行防止
+  const [busy, setBusy] = useState("");              // add|edit|settle|undoSettle|confirm|reject|delete|reset
+  const pendingAddRef = useRef(null);                // 送信中の登録IDを固定（再試行でも同じID）
+
+  const me = role || "A";
+  const partner = other(me);
+  const unsettled = useMemo(() => items.filter(i => !i.settledAt), [items]);
+  const stats = useMemo(() => calc(unsettled, me), [unsettled, me]);
+  const label = s => names[s] || (s === role ? "自分" : "相手");
+  const burdenLabel = b => b === "split" ? "割り勘" : `${label(b)}の分`;
+  const statusOf = s => s.status || "confirmed";     // 旧データは確定扱い
+  const pendingSettlement = settlements.find(s => statusOf(s) === "proposed") || null;
+  const latestConfirmedId = (settlements.find(s => statusOf(s) === "confirmed") || {}).id || null;
+
+  // 絞り込み後の未精算
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return unsettled.filter(i =>
+      (filterCat === "all" || i.category === filterCat) &&
+      (filterPayer === "all" || i.payer === filterPayer) &&
+      (!q || (i.memo || "").toLowerCase().includes(q) || i.category.includes(q)));
+  }, [unsettled, query, filterCat, filterPayer]);
+  const filtering = query.trim() !== "" || filterCat !== "all" || filterPayer !== "all";
+
+  // 月別集計（精算済みも含む全件が対象）
+  const monthItems = useMemo(() => items.filter(i => monthOf(i) === month), [items, month]);
+  const monthStats = useMemo(() => {
+    const byCat = {}; CATS.forEach(c => byCat[c] = 0);
+    let total = 0; const paid = {A:0, B:0};
+    monthItems.forEach(i => { total += i.amount; paid[i.payer] += i.amount; if(byCat[i.category] !== undefined) byCat[i.category] += i.amount; });
+    return {total, paid, byCat, count: monthItems.length};
+  }, [monthItems]);
+  const months = useMemo(() => {
+    const set = new Set(items.map(monthOf)); set.add(monthStr());
+    return [...set].sort().reverse();
+  }, [items]);
+
+  useEffect(() => auth.onAuthStateChanged(u => setAuthUser(u || null)), []);
+
+  // リアルタイム購読。どれか失敗したら画面に明示し、再購読/再読込できるようにする
+  useEffect(() => {
+    if(!authUser) return;
+    setStatus("connecting");
+    const onErr = source => e => {
+      setStatus("error");
+      setSyncError({source, code: e.code || "unknown"});
+      if(e.code === "permission-denied")
+        setNotice("このGoogleアカウントは利用が許可されていません。");
+    };
+    const ok = () => { setStatus("online"); setSyncError(null); };
+    const unsubs = [
+      itemsCol().onSnapshot(snap => {
+        setItems(snap.docs.map(d => ({id: d.id, ...d.data()})));
+        ok();
+      }, onErr("支払い一覧")),
+      settleCol().orderBy("createdAt", "desc").onSnapshot(snap => {
+        setSettlements(snap.docs.map(d => ({id: d.id, ...d.data()})));
+      }, onErr("精算履歴")),
+      metaDoc("names").onSnapshot(snap => {
+        const d = snap.data();
+        setNames({A: (d && d.A) || "", B: (d && d.B) || ""});
+      }, onErr("名前")),
+      metaDoc("budget").onSnapshot(snap => {
+        const d = snap.data() || {};
+        const b = {}; CATS.forEach(c => { if(typeof d[c] === "number") b[c] = d[c]; });
+        setBudget(b);
+      }, onErr("予算"))
+    ];
+    return () => unsubs.forEach(u => u());
+  }, [authUser, subNonce]);
+
+  useEffect(() => { setNameDraft(d => ({...d, A: names.A})); }, [names.A]);
+  useEffect(() => { setNameDraft(d => ({...d, B: names.B})); }, [names.B]);
+  useEffect(() => {
+    const d = {}; CATS.forEach(c => d[c] = budget[c] ? String(budget[c]) : "");
+    setBudgetDraft(d);
+  }, [budget]);
+  useEffect(() => {
+    if(!lastId) return;
+    const t = setTimeout(() => setLastId(null), 2500);
+    return () => clearTimeout(t);
+  }, [lastId]);
+  useEffect(() => {
+    if(!undoItem) return;
+    const t = setTimeout(() => setUndoItem(null), 5000);
+    return () => clearTimeout(t);
+  }, [undoItem]);
+  useEffect(() => { if(role) setPayer(role); }, [role]);
+
+  const signIn = async () => {
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({prompt: "select_account"});
+    try{
+      await auth.signInWithPopup(provider);
+    }catch(e){
+      if(e.code === "auth/popup-blocked"){
+        setNotice("ログイン用のポップアップがブロックされました。ブラウザの設定でこのサイトのポップアップを許可して、もう一度押してください。");
+      } else if(e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request"){
+        setNotice("ログインに失敗しました。LINEなどのアプリ内ブラウザではなく、SafariやChromeで開き直してください。（" + e.code + "）");
+      }
+    }
+  };
+  const signOutGoogle = async () => {
+    await auth.signOut();
+    setItems([]); setSettlements([]); setUndoItem(null); setStatus("connecting");
+  };
+
+  // ---- 登録（二重登録防止：送信中は無効化、IDは送信開始時に固定して再試行でも再利用） ----
+  const add = async () => {
+    if(busy) return;
+    const p = parseAmount(amt);
+    if(p.error) return setErr(p.error);
+    if(!validDate(date)) return setErr("日付を入力してください");
+    if(!pendingAddRef.current) pendingAddRef.current = uid();
+    const id = pendingAddRef.current;
+    const now = Date.now();
+    const item = {payer, burden, category: cat, amount: p.value, memo: memo.trim(), date,
+      createdAt: now, updatedAt: now, version: 1, settledAt: null, settlementId: null};
+    setBusy("add");
+    try{
+      await itemsCol().doc(id).set(item);
+      pendingAddRef.current = null;
+      setAmt(""); setMemo(""); setErr("");
+      setLastId(id); setTab("open");
+    }catch(e){
+      // IDを保持したまま再試行できる（同じIDへのsetなので二重登録にならない）
+      setNotice("登録に失敗しました。もう一度「登録する」を押すと同じ内容で再試行します。（" + e.code + "）");
+    }finally{ setBusy(""); }
+  };
+
+  // 前回複製：直近の支払いをフォームへ入れる（金額・メモ含む、日付は今日）
+  const duplicate = src => {
+    const it = src || [...items].sort((a, b) => b.createdAt - a.createdAt)[0];
+    if(!it) return setNotice("複製できる支払いがまだありません。");
+    setPayer(it.payer); setBurden(it.burden); setCat(it.category);
+    setAmt(String(it.amount)); setMemo(it.memo || ""); setDate(todayStr()); setErr("");
+    setNotice("前回の内容を入力欄に入れました。確認して「登録する」を押してください。");
+    window.scrollTo({top: 0, behavior: "smooth"});
+  };
+
+  const startEdit = it => {
+    setEditId(it.id);
+    setDraft({payer: it.payer, burden: it.burden, category: it.category,
+      amount: String(it.amount), memo: it.memo || "", date: dateOf(it),
+      baseVersion: versionOf(it), baseUpdatedAt: it.updatedAt || it.createdAt});
+    setEditErr("");
+  };
+
+  // ---- 編集（競合検知＋変更履歴をトランザクションで原子的に） ----
+  const saveEdit = async id => {
+    if(busy) return;
+    const p = parseAmount(draft.amount);
+    if(p.error) return setEditErr(p.error);
+    if(!validDate(draft.date)) return setEditErr("日付を入力してください");
+    setBusy("edit");
+    try{
+      const ref = itemsCol().doc(id);
+      await db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        if(!snap.exists) throw Object.assign(new Error("deleted"), {code: "app/deleted"});
+        const cur = snap.data();
+        if(versionOf(cur) !== draft.baseVersion || (cur.updatedAt || cur.createdAt) !== draft.baseUpdatedAt)
+          throw Object.assign(new Error("conflict"), {code: "app/conflict"});
+        const now = Date.now();
+        tx.set(ref.collection("history").doc(uid()),
+          {action: "edit", by: me, at: now, before: snapshotOf({id, ...cur})});
+        tx.update(ref, {payer: draft.payer, burden: draft.burden, category: draft.category,
+          amount: p.value, memo: draft.memo.trim(), date: draft.date,
+          updatedAt: now, version: versionOf(cur) + 1});
+      });
+      setEditId(null); setLastId(id);
+    }catch(e){
+      if(e.code === "app/conflict")
+        setEditErr("相手が先にこの支払いを変更しました。画面を閉じて最新の内容を確認してから、もう一度編集してください。");
+      else if(e.code === "app/deleted")
+        setEditErr("この支払いは削除されています。");
+      else
+        setEditErr("保存に失敗しました。（" + e.code + "）");
+    }finally{ setBusy(""); }
+  };
+
+  // ---- 削除（削除前の内容をhistoryへ残す） ----
+  const remove = async id => {
+    if(busy) return;
+    if(!window.confirm("この支払いを削除しますか？\n（二人の画面から同時に消えます。削除前の内容は変更履歴に残ります）")) return;
+    const target = items.find(i => i.id === id);
+    setBusy("delete");
+    try{
+      const ref = itemsCol().doc(id);
+      await db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        if(!snap.exists) return;
+        tx.set(ref.collection("history").doc(uid()),
+          {action: "delete", by: me, at: Date.now(), before: snapshotOf({id, ...snap.data()})});
+        tx.delete(ref);
+      });
+      if(editId === id) setEditId(null);
+      if(target){
+        const {id: _id, ...data} = target;
+        setUndoItem({id, data});
+      }
+    }catch(e){
+      setNotice("削除に失敗しました。（" + e.code + "）");
+    }finally{ setBusy(""); }
+  };
+
+  const undoDelete = async () => {
+    if(!undoItem || busy) return;
+    const {id, data} = undoItem;
+    setUndoItem(null);
+    try{
+      await itemsCol().doc(id).set({...data, version: versionOf(data) + 1, updatedAt: Date.now()});
+    }catch(e){
+      setNotice("元に戻せませんでした。（" + e.code + "）");
+    }
+  };
+
+  const saveName = async s => {
+    const v = nameDraft[s].trim();
+    if(v === names[s]) return;
+    try{
+      await metaDoc("names").set({[s]: v}, {merge: true});
+    }catch(e){
+      setNotice("名前の保存に失敗しました。（" + e.code + "）");
+    }
+  };
+
+  const saveBudget = async c => {
+    const raw = (budgetDraft[c] || "").trim();
+    const v = raw === "" ? 0 : Number(raw.replace(/[,，\s]/g, ""));
+    if(!Number.isInteger(v) || v < 0 || v > MAX){
+      setNotice("予算は0以上の整数で入力してください。");
+      setBudgetDraft(d => ({...d, [c]: budget[c] ? String(budget[c]) : ""}));
+      return;
+    }
+    if(v === (budget[c] || 0)) return;
+    try{
+      await metaDoc("budget").set({[c]: v, updatedAt: Date.now()}, {merge: true});
+    }catch(e){
+      setNotice("予算の保存に失敗しました。（" + e.code + "）");
+    }
+  };
+
+  // ---- CSV出力 ----
+  const exportItemsCsv = () => {
+    const rows = [["日付","支払った人","負担","項目","金額","メモ","状態","精算ID","登録日時","更新日時","version"]];
+    [...items].sort((a, b) => dateOf(a).localeCompare(dateOf(b)) || a.createdAt - b.createdAt)
+      .forEach(i => rows.push([dateOf(i), label(i.payer), burdenLabel(i.burden), i.category, i.amount,
+        i.memo || "", i.settledAt ? "精算済み" : "未精算", i.settlementId || "",
+        fmtDateTime(i.createdAt), fmtDateTime(i.updatedAt || i.createdAt), versionOf(i)]));
+    downloadCsv(`warikan-items-${todayStr()}.csv`, rows);
+  };
+  const exportSettlementsCsv = () => {
+    const rows = [["精算日時","状態","提案した人","承認した人","支払う人","受け取る人","金額","件数","合計"]];
+    [...settlements].sort((a, b) => a.createdAt - b.createdAt)
+      .forEach(s => rows.push([fmtDateTime(s.createdAt),
+        statusOf(s) === "proposed" ? "承認待ち" : "確定",
+        label(s.proposedBy || s.by), s.confirmedBy ? label(s.confirmedBy) : "",
+        s.from ? label(s.from) : "", s.to ? label(s.to) : "", s.amount, s.count, s.total]));
+    downloadCsv(`warikan-settlements-${todayStr()}.csv`, rows);
+  };
+
+  // ---- 精算の提案：未精算を精算済みに移し、相手の承認待ちにする ----
+  const settle = async () => {
+    if(busy || unsettled.length === 0) return;
+    if(pendingSettlement){
+      setNotice("承認待ちの精算があります。先にそちらの承認・取り消しをしてください。");
+      return;
+    }
+    const b = stats.balance;
+    let from = null, to = null, amount = 0;
+    if(b > 0){ from = partner; to = me; amount = b; }
+    else if(b < 0){ from = me; to = partner; amount = -b; }
+    const who = amount === 0 ? "差額なし" : `${label(from)} から ${label(to)} へ ${yen(amount)}`;
+    if(!window.confirm(`精算を提案します。\n\n${unsettled.length}件／合計${yen(stats.total)}\n${who}\n\n相手が承認すると確定します。承認されるまでは取り消せます。\nよろしいですか？`)) return;
+    const sid = uid();
+    const now = Date.now();
+    setBusy("settle");
+    try{
+      const refs = unsettled.map(i => itemsCol().doc(i.id));
+      for(let k = 0; k < refs.length; k += 450){
+        const batch = db.batch();
+        refs.slice(k, k + 450).forEach(r => batch.update(r, {
+          settledAt: now, settlementId: sid, updatedAt: now,
+          version: firebase.firestore.FieldValue.increment(1)}));
+        if(k === 0) batch.set(settleCol().doc(sid), {
+          createdAt: now, from, to, amount, count: unsettled.length, total: stats.total,
+          by: me, status: "proposed", proposedBy: me, confirmedBy: null, confirmedAt: null});
+        await batch.commit();
+      }
+      setEditId(null);
+      setNotice(`精算を提案しました（${who}）。${label(partner)}の承認待ちです。`);
+    }catch(e){
+      setNotice("精算の提案に失敗しました。（" + e.code + "）");
+    }finally{ setBusy(""); }
+  };
+
+  // ---- 精算の承認（提案した本人以外） ----
+  const confirmSettlement = async s => {
+    if(busy) return;
+    if((s.proposedBy || s.by) === me){
+      setNotice("自分が提案した精算は、自分では承認できません。相手の承認を待ってください。");
+      return;
+    }
+    if(!window.confirm("この精算を承認して確定しますか？")) return;
+    setBusy("confirm");
+    try{
+      await settleCol().doc(s.id).update({
+        status: "confirmed", confirmedBy: me, confirmedAt: Date.now()});
+      setNotice("精算を承認しました。");
+    }catch(e){
+      setNotice("承認に失敗しました。（" + e.code + "）");
+    }finally{ setBusy(""); }
+  };
+
+  // ---- 精算の取り消し／差し戻し（対象を未精算に戻し、履歴を消す） ----
+  const revertSettlement = async (s, verb) => {
+    const targets = items.filter(i => i.settlementId === s.id);
+    const refs = targets.map(i => itemsCol().doc(i.id));
+    const now = Date.now();
+    for(let k = 0; k < Math.max(refs.length, 1); k += 450){
+      const batch = db.batch();
+      refs.slice(k, k + 450).forEach(r => batch.update(r, {
+        settledAt: null, settlementId: null, updatedAt: now,
+        version: firebase.firestore.FieldValue.increment(1)}));
+      if(k + 450 >= refs.length) batch.delete(settleCol().doc(s.id));
+      await batch.commit();
+    }
+    setNotice(`精算を${verb}ました。支払いは未精算に戻りました。`);
+  };
+
+  const rejectSettlement = async s => {
+    if(busy) return;
+    const mine = (s.proposedBy || s.by) === me;
+    if(!window.confirm(mine ? "提案中の精算を取り消して、支払いを未精算に戻しますか？"
+                            : "この精算を差し戻して、支払いを未精算に戻しますか？")) return;
+    setBusy("reject");
+    try{ await revertSettlement(s, mine ? "取り消し" : "差し戻し"); }
+    catch(e){ setNotice("取り消しに失敗しました。（" + e.code + "）"); }
+    finally{ setBusy(""); }
+  };
+
+  const undoSettle = async s => {
+    if(busy) return;
+    if(statusOf(s) !== "confirmed" || s.id !== latestConfirmedId || pendingSettlement){
+      setNotice("取り消せるのは、承認待ちがなく、最新の確定済み精算だけです。");
+      return;
+    }
+    if(!window.confirm("この精算を取り消して、支払いを未精算に戻しますか？")) return;
+    setBusy("undoSettle");
+    try{ await revertSettlement(s, "取り消し"); }
+    catch(e){ setNotice("取り消しに失敗しました。（" + e.code + "）"); }
+    finally{ setBusy(""); }
+  };
+
+  const resetAll = async () => {
+    if(busy) return;
+    if(!window.confirm("すべての支払いと精算履歴を削除します。よろしいですか？")) return;
+    if(!window.confirm("本当に全件削除しますか？二人の画面から同時に消えます。先にCSV出力でのバックアップをおすすめします。")) return;
+    setBusy("reset");
+    try{
+      const refs = [...items.map(i => itemsCol().doc(i.id)), ...settlements.map(s => settleCol().doc(s.id))];
+      for(let k = 0; k < refs.length; k += 450){
+        const batch = db.batch();
+        refs.slice(k, k + 450).forEach(r => batch.delete(r));
+        await batch.commit();
+      }
+      setEditId(null); setUndoItem(null);
+    }catch(e){
+      setNotice("全件削除に失敗しました。（" + e.code + "）");
+    }finally{ setBusy(""); }
+  };
+
+  if(authUser === undefined){
+    return (
+      <div className="wrap">
+        <h1 className="title">割り勘・精算</h1>
+        <Card><div className="muted">確認中…</div></Card>
+      </div>
+    );
+  }
+  if(authUser === null){
+    return (
+      <div className="wrap">
+        <h1 className="title">割り勘・精算</h1>
+        {notice && <Notice onDismiss={() => setNotice("")}>{notice}</Notice>}
+        <Card title="ログイン">
+          <p className="note" style={{marginTop:0, marginBottom:16}}>
+            利用を許可されたGoogleアカウントでログインしてください。
+          </p>
+          <Button variant="primary" block onClick={signIn}>Googleでログイン</Button>
+        </Card>
+      </div>
+    );
+  }
+  if(!role){
+    return (
+      <div className="wrap">
+        <h1 className="title">割り勘・精算</h1>
+        <Card title="利用できないアカウントです">
+          <p className="note" style={{marginTop:0, marginBottom:16}}>
+            このGoogleアカウントは、二人の部屋に登録されていません。
+          </p>
+          <Button variant="secondary" block onClick={signOutGoogle}>別のアカウントでログイン</Button>
+        </Card>
+      </div>
+    );
+  }
+
+  const b = stats.balance;
+  const settleEl = stats.total === 0
+    ? <div className="settle-hero done"><div className="label">未精算の支払いはありません</div></div>
+    : b === 0
+      ? <div className="settle-hero done"><div className="amount-m">差額なし</div><div className="label" style={{marginTop:4}}>お互いの負担は同額です</div></div>
+      : <div className="settle-hero">
+          <div className="label">精算</div>
+          <div className="lead">{b > 0 ? label(partner) : label(me)} から {b > 0 ? label(me) : label(partner)} へ</div>
+          <div className="amount-xl">{yen(Math.abs(b))}</div>
+          <div className="label">支払えば精算完了</div>
+        </div>;
+
+  const meRatio = stats.total ? (stats.paid[me] / stats.total) * 100 : 50;
+  const statusText = {online: "同期中", connecting: "接続中…", error: "エラー"}[status];
+  const groups = groupByDate(filtered);
+  const payerTone = who => who === "A" ? "solid" : "outline";
+  const burdenTone = x => x === "split" ? "muted" : (x === "A" ? "solid" : "outline");
+  const budgetCats = CATS.filter(c => budget[c] > 0);
+
+  const renderItem = (it, readOnly) => {
+    const isNew = it.id === lastId;
+    const isEdit = !readOnly && it.id === editId && draft;
+    const proxy = it.burden !== "split" && it.burden !== it.payer;
+    return (
+      <div key={it.id} className={"item" + (isNew ? " is-new" : "")}>
+        {isEdit ? (
+          <div>
+            <Field label="支払った人">
+              <Segment value={draft.payer} onChange={v => setDraft({...draft, payer: v})}
+                options={[{value:"A", label: label("A")}, {value:"B", label: label("B")}]} />
+            </Field>
+            <Field label="負担（誰の分か）">
+              <Segment value={draft.burden} onChange={v => setDraft({...draft, burden: v})} columns={3}
+                options={[{value:"split", label:"割り勘"}, {value:"A", label: label("A") + "の分"}, {value:"B", label: label("B") + "の分"}]} />
+            </Field>
+            <Field label="日付">
+              <input className="input" type="date" value={draft.date} onChange={e => setDraft({...draft, date: e.target.value})} />
+            </Field>
+            <Field label="支払い項目">
+              <select className="input" value={draft.category} onChange={e => setDraft({...draft, category: e.target.value})}>
+                {CATS.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </Field>
+            <Field label="金額（円）" error={editErr}>
+              <input className="input" type="text" inputMode="numeric" value={draft.amount}
+                onChange={e => { setDraft({...draft, amount: e.target.value}); setEditErr(""); }} />
+            </Field>
+            <Field label="メモ（任意）">
+              <input className="input" type="text" maxLength={60} value={draft.memo}
+                onChange={e => setDraft({...draft, memo: e.target.value})} />
+            </Field>
+            <div className="acts">
+              <Button variant="primary" disabled={!!busy} onClick={() => saveEdit(it.id)}>{busy === "edit" ? "保存中…" : "保存"}</Button>
+              <Button variant="secondary" disabled={!!busy} onClick={() => setEditId(null)}>キャンセル</Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="item-top">
+              <Chip tone={payerTone(it.payer)}>{label(it.payer)}が支払い</Chip>
+              <span className="amount-s">{yen(it.amount)}</span>
+            </div>
+            <div className="item-meta">
+              <Chip tone={burdenTone(it.burden)}>{burdenLabel(it.burden)}</Chip>
+              <span className="item-cat">{it.category}</span>
+            </div>
+            {proxy && <div className="item-note">{label(it.payer)}が{label(it.burden)}の分を立て替え</div>}
+            {it.memo && <div className="item-memo">{it.memo}</div>}
+            {!readOnly && (
+              <div className="acts">
+                <Button variant="secondary" small className="icon-btn" disabled={!!busy} onClick={() => startEdit(it)}>
+                  <Icon name="pencil" />編集
+                </Button>
+                <Button variant="secondary" small className="icon-btn" disabled={!!busy} onClick={() => duplicate(it)}>
+                  <Icon name="plus" />複製
+                </Button>
+                <Button variant="danger" small className="icon-btn" disabled={!!busy} onClick={() => remove(it.id)}>
+                  <Icon name="trash" />削除
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="wrap">
+      <div className="head">
+        <h1 className="title">割り勘・精算</h1>
+        <span className={"status " + status}><span className="status-dot"></span>{statusText}</span>
+      </div>
+
+      {syncError && (
+        <Notice action={
+          <span className="acts" style={{marginTop:0}}>
+            <Button variant="primary" small onClick={() => { setSyncError(null); setSubNonce(n => n + 1); }}>再接続</Button>
+            <Button variant="primary" small onClick={() => window.location.reload()}>再読込</Button>
+          </span>
+        }>{syncError.source}の同期に失敗しています（{syncError.code}）。表示が古い可能性があります。</Notice>
+      )}
+      {notice && <Notice onDismiss={() => setNotice("")}>{notice}</Notice>}
+      {undoItem && (
+        <Notice action={
+          <Button variant="primary" small className="icon-btn" onClick={undoDelete}>
+            <Icon name="undo" />元に戻す
+          </Button>
+        }>支払いを削除しました</Notice>
+      )}
+      {pendingSettlement && (
+        <Card title="承認待ちの精算">
+          <div className="sett-row">
+            <span style={{fontSize:14}}>
+              {pendingSettlement.amount === 0 ? "差額なし"
+                : `${label(pendingSettlement.from)} から ${label(pendingSettlement.to)} へ`}
+            </span>
+            <span className="amount-s">{pendingSettlement.amount === 0 ? "—" : yen(pendingSettlement.amount)}</span>
+          </div>
+          <div className="item-note">
+            {label(pendingSettlement.proposedBy || pendingSettlement.by)}が提案・{pendingSettlement.count}件・合計{yen(pendingSettlement.total)}
+          </div>
+          <div className="acts">
+            {(pendingSettlement.proposedBy || pendingSettlement.by) !== me && (
+              <Button variant="primary" disabled={!!busy} onClick={() => confirmSettlement(pendingSettlement)}>
+                <Icon name="check" />{busy === "confirm" ? "承認中…" : "承認して確定"}
+              </Button>
+            )}
+            <Button variant="danger" disabled={!!busy} onClick={() => rejectSettlement(pendingSettlement)}>
+              {(pendingSettlement.proposedBy || pendingSettlement.by) === me ? "提案を取り消す" : "差し戻す"}
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      <Card>
+        {settleEl}
+        <div style={{marginTop:12}}>
+          <Button variant="primary" block onClick={settle} disabled={unsettled.length === 0 || !!busy || !!pendingSettlement}>
+            <Icon name="check" />{busy === "settle" ? "提案中…" : "精算を提案する"}
+          </Button>
+          <div className="note">押すと今の未精算が「承認待ち」になり、相手が承認すると確定します。承認前は取り消せます。提案後に登録した支払いは次の精算に入ります。</div>
+        </div>
+      </Card>
+
+      <Card title="精算サマリー（未精算分）">
+        <div className="label">合計支払額</div>
+        <div className="amount-xl" style={{marginBottom:14}}>{yen(stats.total)}</div>
+        <div className="stats">
+          <div className="stat"><div className="label">割り勘の合計</div><div className="amount-m">{yen(stats.splitTotal)}</div></div>
+          <div className="stat"><div className="label">個人負担（立て替え等）</div><div className="amount-m">{yen(stats.personalTotal)}</div></div>
+          <div className="stat"><div className="label">{label(me)}の負担合計</div><div className="amount-m">{yen(stats.owe[me])}</div></div>
+          <div className="stat"><div className="label">{label(partner)}の負担合計</div><div className="amount-m">{yen(stats.owe[partner])}</div></div>
+          <div className="stat"><div className="label">{label(me)}の支払合計</div><div className="amount-m">{yen(stats.paid[me])}</div></div>
+          <div className="stat"><div className="label">{label(partner)}の支払合計</div><div className="amount-m">{yen(stats.paid[partner])}</div></div>
+        </div>
+        {stats.odd && <div className="note">割り勘の奇数金額で生じた1円の端数は、Bさん側の負担に含めています。</div>}
+        <div className="bar">
+          <div className="bar-a" style={{width: meRatio + "%"}}></div>
+          <div className="bar-b" style={{width: (100 - meRatio) + "%"}}></div>
+        </div>
+        <div className="note" style={{marginTop:0}}>
+          {stats.total === 0 ? "未精算の支払いはありません"
+            : stats.paid[me] === stats.paid[partner] ? "支払額は同じです"
+            : stats.paid[me] > stats.paid[partner]
+              ? `${label(me)}が${yen(stats.paid[me] - stats.paid[partner])}多く支払っています`
+              : `${label(partner)}が${yen(stats.paid[partner] - stats.paid[me])}多く支払っています`}
+        </div>
+      </Card>
+
+      {/* 予算（今月・項目別） */}
+      {budgetCats.length > 0 && (
+        <Card title={`今月の予算（${monthStr()}）`}>
+          {budgetCats.map(c => {
+            const used = items.filter(i => monthOf(i) === monthStr() && i.category === c)
+              .reduce((n, i) => n + i.amount, 0);
+            const pct = Math.min(100, Math.round(used / budget[c] * 100));
+            return (
+              <div key={c} className="budget-row">
+                <div className="sett-row">
+                  <span>{c}</span>
+                  <span className="label">{yen(used)} / {yen(budget[c])}（{pct}%）</span>
+                </div>
+                <div className="budget-bar"><div className={"budget-fill" + (used > budget[c] ? " over" : "")} style={{width: pct + "%"}}></div></div>
+                {used > budget[c] && <div className="item-note">{yen(used - budget[c])} 超過しています</div>}
+              </div>
+            );
+          })}
+        </Card>
+      )}
+
+      <Card title="支払いを登録">
+        <Field label="支払った人">
+          <Segment value={payer} onChange={setPayer}
+            options={[{value:"A", label: label("A")}, {value:"B", label: label("B")}]} />
+        </Field>
+        <Field label="負担（誰の分か）">
+          <Segment value={burden} onChange={setBurden} columns={3}
+            options={[{value:"split", label:"割り勘"}, {value:"A", label: label("A") + "の分"}, {value:"B", label: label("B") + "の分"}]} />
+        </Field>
+        <Field label="日付" htmlFor="date">
+          <input id="date" className="input" type="date" value={date} onChange={e => { setDate(e.target.value); setErr(""); }} />
+        </Field>
+        <Field label="支払い項目" htmlFor="cat">
+          <select id="cat" className="input" value={cat} onChange={e => setCat(e.target.value)}>
+            {CATS.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </Field>
+        <Field label="金額（円）" htmlFor="amt" error={err}>
+          <input id="amt" className="input" type="text" inputMode="numeric" placeholder="例：3200"
+            value={amt} onChange={e => { setAmt(e.target.value); setErr(""); }}
+            onKeyDown={e => e.key === "Enter" && add()} />
+        </Field>
+        <Field label="メモ（任意）" htmlFor="memo">
+          <input id="memo" className="input" type="text" placeholder="例：スーパーでの買い物" maxLength={60}
+            value={memo} onChange={e => setMemo(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && add()} />
+        </Field>
+        <Button variant="primary" block onClick={add} disabled={!!busy}>
+          <Icon name="plus" />{busy === "add" ? "登録中…" : "登録する"}
+        </Button>
+        <div className="acts">
+          <Button variant="secondary" disabled={!!busy || items.length === 0} onClick={() => duplicate(null)}>前回を複製</Button>
+        </div>
+      </Card>
+
+      <Card>
+        <div className="tabs">
+          <Segment value={tab} onChange={setTab}
+            options={[
+              {value:"open", label:`未精算（${unsettled.length}件）`},
+              {value:"done", label:`精算済み（${settlements.length}回）`}
+            ]} />
+        </div>
+
+        {tab === "open" && (
+          <>
+            <div className="filters">
+              <input className="input" type="search" placeholder="メモ・項目で検索" value={query}
+                onChange={e => setQuery(e.target.value)} aria-label="検索" />
+              <select className="input" value={filterCat} onChange={e => setFilterCat(e.target.value)} aria-label="項目で絞り込み">
+                <option value="all">すべての項目</option>
+                {CATS.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <select className="input" value={filterPayer} onChange={e => setFilterPayer(e.target.value)} aria-label="支払った人で絞り込み">
+                <option value="all">二人とも</option>
+                <option value="A">{label("A")}が支払い</option>
+                <option value="B">{label("B")}が支払い</option>
+              </select>
+            </div>
+            {filtering && (
+              <div className="note" style={{marginTop:0}}>
+                {filtered.length}件・{yen(filtered.reduce((n, i) => n + i.amount, 0))}（絞り込み中）
+                <button type="button" className="link-btn" onClick={() => { setQuery(""); setFilterCat("all"); setFilterPayer("all"); }}>解除</button>
+              </div>
+            )}
+            {status === "connecting" && unsettled.length === 0 && <div className="muted">読み込み中…</div>}
+            {status !== "connecting" && filtered.length === 0 && (
+              <div className="muted">{filtering ? "条件に合う支払いはありません" : "未精算の支払いはありません"}</div>
+            )}
+            {groups.map(([d, list]) => (
+              <div key={d}>
+                <div className="dayhead">
+                  <span>{fmtDate(d)}</span>
+                  <span className="sum">{list.length}件・{yen(list.reduce((n, i) => n + i.amount, 0))}</span>
+                </div>
+                {list.map(it => renderItem(it, false))}
+              </div>
+            ))}
+          </>
+        )}
+
+        {tab === "done" && (
+          <>
+            {settlements.length === 0 && <div className="muted">精算済みの履歴はまだありません</div>}
+            {settlements.map(s => {
+              const list = items.filter(i => i.settlementId === s.id);
+              const sg = groupByDate(list);
+              const proposed = statusOf(s) === "proposed";
+              const canUndo = !proposed && s.id === latestConfirmedId && !pendingSettlement;
+              return (
+                <details key={s.id} className="sett">
+                  <summary>
+                    <div className="sett-row">
+                      <Chip tone="muted"><Icon name="check" size={12} />{proposed ? "承認待ち" : "精算済み"}</Chip>
+                      <span className="label">{fmtDateTime(s.createdAt)}</span>
+                    </div>
+                    <div className="sett-row" style={{marginTop:10}}>
+                      <span style={{fontSize:14}}>
+                        {s.amount === 0 ? "差額なし" : `${label(s.from)} から ${label(s.to)} へ`}
+                      </span>
+                      <span className="amount-s">{s.amount === 0 ? "—" : yen(s.amount)}</span>
+                    </div>
+                    <div className="item-note">
+                      {s.count}件・合計{yen(s.total)}（タップで内訳）
+                      {proposed && `／${label(s.proposedBy || s.by)}が提案`}
+                      {!proposed && s.confirmedBy && `／${label(s.confirmedBy)}が承認`}
+                    </div>
+                  </summary>
+                  {sg.map(([d, l]) => (
+                    <div key={d}>
+                      <div className="dayhead" style={{margin:"14px 0 4px"}}><span>{fmtDate(d)}</span></div>
+                      {l.map(it => (
+                        <div key={it.id} className="mini">
+                          <span>{it.category}・{label(it.payer)}が{burdenLabel(it.burden)}{it.memo ? "・" + it.memo : ""}</span>
+                          <span style={{fontWeight:700}}>{yen(it.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                  <div className="acts">
+                    {proposed
+                      ? <>
+                          {(s.proposedBy || s.by) !== me && (
+                            <Button variant="primary" small disabled={!!busy} onClick={() => confirmSettlement(s)}>承認して確定</Button>
+                          )}
+                          <Button variant="danger" small disabled={!!busy} onClick={() => rejectSettlement(s)}>
+                            {(s.proposedBy || s.by) === me ? "提案を取り消す" : "差し戻す"}
+                          </Button>
+                        </>
+                      : canUndo
+                        ? <Button variant="danger" small className="icon-btn" disabled={!!busy} onClick={() => undoSettle(s)}>この精算を取り消す</Button>
+                        : <div className="note" style={{marginTop:0}}>後の精算があるため、この精算は取り消せません</div>}
+                  </div>
+                </details>
+              );
+            })}
+          </>
+        )}
+      </Card>
+
+      {/* 月別集計 */}
+      <Card title="月別集計">
+        <Field label="月" htmlFor="month">
+          <select id="month" className="input" value={month} onChange={e => setMonth(e.target.value)}>
+            {months.map(m => <option key={m} value={m}>{m.replace("-", "年")}月</option>)}
+          </select>
+        </Field>
+        <div className="stats">
+          <div className="stat"><div className="label">合計（{monthStats.count}件）</div><div className="amount-m">{yen(monthStats.total)}</div></div>
+          <div className="stat"><div className="label">1日平均</div><div className="amount-m">{yen(monthStats.total ? Math.round(monthStats.total / new Date(Number(month.slice(0,4)), Number(month.slice(5,7)), 0).getDate()) : 0)}</div></div>
+          <div className="stat"><div className="label">{label("A")}の支払</div><div className="amount-m">{yen(monthStats.paid.A)}</div></div>
+          <div className="stat"><div className="label">{label("B")}の支払</div><div className="amount-m">{yen(monthStats.paid.B)}</div></div>
+        </div>
+        {CATS.filter(c => monthStats.byCat[c] > 0).map(c => (
+          <div key={c} className="mini">
+            <span>{c}{budget[c] > 0 ? `（予算${yen(budget[c])}）` : ""}</span>
+            <span style={{fontWeight:700}}>{yen(monthStats.byCat[c])}</span>
+          </div>
+        ))}
+        {monthStats.count === 0 && <div className="muted">この月の支払いはありません</div>}
+      </Card>
+
+      <Card title="設定">
+        <div className="names">
+          <Field label="Aさんの名前" htmlFor="nm-a">
+            <input id="nm-a" className="input" value={nameDraft.A} placeholder="Aさん" maxLength={12}
+              onChange={e => setNameDraft({...nameDraft, A: e.target.value})}
+              onBlur={() => saveName("A")} />
+          </Field>
+          <Field label="Bさんの名前" htmlFor="nm-b">
+            <input id="nm-b" className="input" value={nameDraft.B} placeholder="Bさん" maxLength={12}
+              onChange={e => setNameDraft({...nameDraft, B: e.target.value})}
+              onBlur={() => saveName("B")} />
+          </Field>
+        </div>
+
+        <div className="label" style={{marginBottom:8}}>項目別の月予算（円・空欄で未設定）</div>
+        <div className="budget-grid">
+          {CATS.map(c => (
+            <Field key={c} label={c} htmlFor={"bd-" + c}>
+              <input id={"bd-" + c} className="input" type="text" inputMode="numeric" placeholder="未設定"
+                value={budgetDraft[c] || ""}
+                onChange={e => setBudgetDraft({...budgetDraft, [c]: e.target.value})}
+                onBlur={() => saveBudget(c)} />
+            </Field>
+          ))}
+        </div>
+
+        <div className="label" style={{margin:"8px 0"}}>バックアップ（CSV出力）</div>
+        <div className="acts" style={{marginTop:0}}>
+          <Button variant="secondary" onClick={exportItemsCsv}>支払いCSV</Button>
+          <Button variant="secondary" onClick={exportSettlementsCsv}>精算履歴CSV</Button>
+        </div>
+        <p className="note">
+          ログイン中：{role === "A" ? "Aさん" : "Bさん"}。二人で同じ支払いデータを共有しています。
+        </p>
+        <div className="acts">
+          <Button variant="secondary" onClick={signOutGoogle}>Googleからログアウト</Button>
+        </div>
+        <div style={{marginTop:16}}>
+          <Button variant="danger" block onClick={resetAll} disabled={!!busy || (items.length === 0 && settlements.length === 0)}>全データを削除</Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);

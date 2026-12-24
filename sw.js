@@ -1,5 +1,5 @@
-const CACHE = "warikan-cloud-v4";
-const FILES = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
+const CACHE = "warikan-cloud-v5";
+const FILES = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./tokens.css", "./ui.jsx", "./app.jsx"];
 
 // キャッシュしてよい外部配信元（ライブラリのみ）
 const CDN_HOSTS = ["www.gstatic.com", "cdnjs.cloudflare.com"];
@@ -15,10 +15,10 @@ self.addEventListener("activate", e => {
 });
 
 self.addEventListener("fetch", e => {
-  if (e.request.method !== "GET") return;
+  if(e.request.method !== "GET") return;
   const url = new URL(e.request.url);
 
-  if (url.origin === self.location.origin) {
+  if(url.origin === self.location.origin){
     // 自サイト：まずネットワーク（更新を反映）、ダメならキャッシュ
     e.respondWith(
       fetch(e.request).then(res => {
@@ -27,8 +27,8 @@ self.addEventListener("fetch", e => {
         return res;
       }).catch(() => caches.match(e.request).then(hit => hit || caches.match("./index.html")))
     );
-  } else if (CDN_HOSTS.includes(url.hostname)) {
-    // CDNのライブラリ：キャッシュ優先
+  } else if(CDN_HOSTS.includes(url.hostname)){
+    // CDNのライブラリ：キャッシュ優先（URLにバージョンが含まれる）
     e.respondWith(
       caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
         const copy = res.clone();
@@ -37,5 +37,5 @@ self.addEventListener("fetch", e => {
       }))
     );
   }
-  // Firebase Auth・Firestoreなどはキャッシュせず、通常どおり通信する
+  // それ以外（Firebase Auth・Firestoreなど）はキャッシュせず、通常どおり通信する
 });
