@@ -381,6 +381,68 @@ function findPrefixStore(norm, candidates){
   return ranked[0].cand;
 }
 
+// 断片判定（最後の手段）：前半が英字等に大きく崩れても、候補店名の特徴的な
+// 部分文字列（3文字以上）が複数一致し、2位と差がある場合だけその店名へ寄せる。
+// 例：RYDRA/INY ュ新大工町 7 ンスクア店
+//     →「ゆ新大工町」「んすく」がマックスバリュ新大工町ファンスクエア店に一致
+// ダイレックス新大工町ファンスクエア店も「新大工町」「んすく」が合うが、
+// 「ゆ新大工町」はマックスバリュ側だけなので、断片の珍しさ（候補55件中いくつに
+// 出るか）で重み付けして差をつける。1断片だけ（新大工町だけ等）では直さない。
+function findFragmentStore(norm, candidates){
+  const formal = candidates.filter(c => !c.memo);
+  const candNorms = formal.map(c => normalizeStoreName(c.name));
+  const ocrChars = [...norm];
+  const dfCache = new Map();
+  const docFreq = text => {
+    if(!dfCache.has(text))
+      dfCache.set(text, candNorms.filter(n => n.includes(text)).length);
+    return dfCache.get(text);
+  };
+  const ranked = formal.map((cand, ci) => {
+    const candNorm = candNorms[ci];
+    // OCRと候補の共通部分文字列（3文字以上、かな・漢字を含むもの）を集める
+    const matches = [];
+    for(let start = 0; start + 3 <= ocrChars.length; start++){
+      for(let end = start + 3; end <= ocrChars.length; end++){
+        const text = ocrChars.slice(start, end).join("");
+        // かな・漢字を含む断片、または英数字だけでも4文字以上の断片（3COINS等）
+        if(!/[぀-ヿ一-鿿]/.test(text) && end - start < 4) continue;
+        const candStart = candNorm.indexOf(text);
+        if(candStart < 0) continue;
+        matches.push({text, start, end, candStart, candEnd: candStart + [...text].length,
+          len: end - start, df: docFreq(text)});
+      }
+    }
+    // 長い断片・珍しい断片を優先し、重ならない断片だけを選ぶ
+    matches.sort((a, b) => b.len - a.len || a.df - b.df);
+    const chosen = [];
+    matches.forEach(m => {
+      const overlap = chosen.some(c =>
+        (m.start < c.end && c.start < m.end) || (m.candStart < c.candEnd && c.candStart < m.candEnd));
+      if(!overlap) chosen.push(m);
+    });
+    const total = chosen.reduce((sum, m) => sum + m.len, 0);
+    const longest = chosen.reduce((max, m) => Math.max(max, m.len), 0);
+    // 珍しい断片ほど重くする（多くの候補に出る「長崎店」等は軽く）
+    const score = chosen.reduce((sum, m) => sum + m.len / Math.sqrt(m.df), 0);
+    return {cand, chosen, total, longest, score, candLen: [...candNorm].length};
+  }).filter(r =>
+    r.chosen.length >= 2 &&                    // 断片は複数必須（1断片だけでは直さない）
+    r.total >= 7 &&
+    r.longest >= 4 &&
+    r.chosen.some(m => m.df <= 3) &&           // 特徴的な断片が少なくとも1つ
+    r.total / r.candLen >= 0.35 &&
+    r.total / ocrChars.length >= 0.35 &&
+    r.score >= 5.5
+  ).sort((a, b) => b.score - a.score);
+  if(ranked.length === 0) return null;
+  // 2位と差がなければ（例：新大工町ファンスクエア店だけでは2店が同点）直さない
+  if(ranked.length > 1 &&
+     (ranked[0].score - ranked[1].score < 1.5 || ranked[0].score < ranked[1].score * 1.2))
+    return null;
+  return ranked[0].cand;
+}
+
 // 店名を候補へ補正する。近くなければ元のまま返す。
 // memoCandidates: 既存の支払いメモ（文字列配列）。よく使う表記ほど優先する。
 // 戻り値 {store, original, corrected}
@@ -445,16 +507,20 @@ function correctStoreName(store, memoCandidates){
     const prefixCand = findPrefixStore(norm, candidates);
     if(prefixCand) return {store: prefixCand.name, original, corrected: prefixCand.name !== original};
   }
-  if(!best) return {store: original, original, corrected: false};
-  let result;
-  if(best.isFull){
+  let result = original;
+  if(best && best.isFull){
     result = best.cand.name;
-  } else {
+  } else if(best){
     // 一致した部分だけを候補名に置き換え、前後（支店名など）は元の表記のまま残す
     const srcChars = [...original];
     const from = map[best.start];
     const to = best.end < map.length ? map[best.end] : srcChars.length;
     result = srcChars.slice(0, from).join("") + best.cand.name + srcChars.slice(to).join("");
+  }
+  // 全体一致・部分一致・前半一致で直らなかった場合だけ、断片判定を最後の手段として使う
+  if(result === original && !(best && best.isFull)){
+    const fragmentCand = findFragmentStore(norm, candidates);
+    if(fragmentCand) return {store: fragmentCand.name, original, corrected: fragmentCand.name !== original};
   }
   return {store: result, original, corrected: result !== original};
 }
