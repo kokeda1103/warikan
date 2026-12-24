@@ -230,15 +230,165 @@ function ocrExtractStore(lines){
   return best ? best.store : "";
 }
 
-function extractReceipt(text, now){
+// ---- 店名補正（よく行く店＋既存メモに近い場合だけ直す） ----
+// 候補と別名。別名は英字表記・略称・長音なし表記など、レシートに出やすい形。
+const OCR_STORE_CANDIDATES = [
+  {name: "イオン長崎店", aliases: ["イオン長崎", "AEON長崎店"]},
+  {name: "イオンチトセピア店", aliases: ["イオンチトセピア", "チトセピア"]},
+  {name: "イオン東長崎店", aliases: ["イオン東長崎"]},
+  {name: "イオン時津店", aliases: ["イオン時津"]},
+  {name: "イオン", aliases: ["AEON"]},
+  {name: "ドン・キホーテ", aliases: ["ドンキホーテ", "ドンキ", "DONQUIJOTE", "MEGAドン・キホーテ", "メガドンキ"]},
+  {name: "ダイレックス", aliases: ["DIREX"]},
+  {name: "ローソン", aliases: ["LAWSON"]},
+  {name: "セブン-イレブン", aliases: ["セブンイレブン", "7-ELEVEN", "SEVENELEVEN", "セブン"]},
+  {name: "はま寿司", aliases: ["はまずし"]},
+  {name: "マクドナルド", aliases: ["MCDONALD", "MCDONALDS", "マック"]},
+  {name: "スターバックス", aliases: ["STARBUCKS", "STARBUCKSCOFFEE", "スタバ"]},
+  {name: "3COINS", aliases: ["スリーコインズ", "3コインズ"]},
+  {name: "アミュプラザ", aliases: ["AMUPLAZA", "アミュ"]}
+];
+
+// 比較用の正規化：全角半角・大文字小文字・カタカナ/ひらがな・長音・中黒・空白・記号のゆれを消す。
+// 「一」はカタカナの間にあるとき長音「ー」の読み違いとして扱う（例：ドンキホ一テ）。
+function normalizeStoreName(s){
+  let t = String(s || "").normalize("NFKC").toLowerCase();
+  t = t.replace(/([぀-ヿ])一(?=[぀-ヿ])/g, "$1ー");
+  t = t.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)); // カタカナ→ひらがな
+  const small = {"ぁ":"あ","ぃ":"い","ぅ":"う","ぇ":"え","ぉ":"お","っ":"つ","ゃ":"や","ゅ":"ゆ","ょ":"よ","ゎ":"わ","を":"お","ぢ":"じ","づ":"ず"};
+  t = t.replace(/[ぁぃぅぇぉっゃゅょゎをぢづ]/g, c => small[c]);
+  t = t.replace(/ー/g, "");                                                   // 長音の有無を無視
+  t = t.replace(/[\s　・･·\-‐‑‒–—―_\/\\.,、。:：;；'’"“”()（）\[\]【】!！?？]/g, "");
+  return t;
+}
+
+// 正規化しつつ、各文字が元の文字列のどの位置かも返す（部分補正で支店名等を残すため）
+function normalizeStoreNameWithMap(s){
+  const src = String(s || "");
+  let norm = "", map = [];
+  [...src].forEach((ch, i) => {
+    const n = normalizeStoreName(ch);
+    // 「一」単体では長音判定できないので、かなに挟まれた一はここで落とす
+    const prev = src[i - 1] || "", next = src[i + 1] || "";
+    if(ch === "一" && /[぀-ヿ]/.test(prev) && /[぀-ヿ]/.test(next)) return;
+    for(const c of n){ norm += c; map.push(i); }
+  });
+  return {norm, map};
+}
+
+function editDistance(a, b){
+  const A = [...a], B = [...b];
+  if(A.length === 0) return B.length;
+  if(B.length === 0) return A.length;
+  let prev = Array.from({length: B.length + 1}, (_, j) => j);
+  for(let i = 1; i <= A.length; i++){
+    const cur = [i];
+    for(let j = 1; j <= B.length; j++){
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (A[i - 1] === B[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[B.length];
+}
+
+// 補正してよい近さか。類似度0.8だけだと短い店名（イオン3文字で1文字違い=0.67）が直らないため、
+// 短い店名は編集距離1以内を許可する。ただし先頭文字が違う短い名前は別店の可能性が高いので直さない。
+function storeMatchAllowed(dist, targetNorm, aliasNorm){
+  const len = Math.max([...targetNorm].length, [...aliasNorm].length);
+  if(dist === 0) return true;
+  const sim = 1 - dist / len;
+  if(sim >= 0.8) return true;
+  if(dist <= 1 && len >= 3 && [...targetNorm][0] === [...aliasNorm][0]) return true;
+  if(dist <= 2 && len >= 6 && sim >= 0.7 && [...targetNorm][0] === [...aliasNorm][0]) return true;
+  return false;
+}
+
+// 店名を候補へ補正する。近くなければ元のまま返す。
+// memoCandidates: 既存の支払いメモ（文字列配列）。よく使う表記ほど優先する。
+// 戻り値 {store, original, corrected}
+function correctStoreName(store, memoCandidates){
+  const original = String(store || "").trim();
+  if(!original) return {store: original, original, corrected: false};
+  const {norm, map} = normalizeStoreNameWithMap(original);
+  if(!norm) return {store: original, original, corrected: false};
+
+  // 既存メモ候補（出現回数つき、店名らしくない長文は除く）
+  const memoCount = new Map();
+  (memoCandidates || []).forEach(m => {
+    const t = String(m || "").trim();
+    if(t.length >= 2 && t.length <= 24 && !/[。、]/.test(t)) memoCount.set(t, (memoCount.get(t) || 0) + 1);
+  });
+  const candidates = OCR_STORE_CANDIDATES.map(c => ({...c, bonus: 0, memo: false}));
+  memoCount.forEach((count, name) => {
+    if(!candidates.some(c => c.name === name))
+      candidates.push({name, aliases: [], bonus: Math.min(0.03, count * 0.01), memo: true});
+  });
+
+  let best = null;
+  const consider = (cand, aliasNorm, targetNorm, start, end) => {
+    // start/end は norm 上の範囲。全体一致は start=0, end=norm.length
+    const dist = editDistance(targetNorm, aliasNorm);
+    if(!storeMatchAllowed(dist, targetNorm, aliasNorm)) return;
+    const len = Math.max([...targetNorm].length, [...aliasNorm].length);
+    const sim = 1 - dist / len;
+    const isFull = start === 0 && end === norm.length;
+    const remainder = norm.length - (end - start);
+    if(!isFull){
+      // 部分一致は、残りが支店名程度か、候補自体が長い場合だけ（関係ない店名への誤補正防止）
+      if(dist > 1) return;
+      if(remainder > 5 && [...aliasNorm].length < 5) return;
+    }
+    // 全体一致・長い候補・既存メモを優先するスコア（部分一致の別名に全体一致が負けないよう全体を強く優遇）
+    const coverage = (end - start) / norm.length;
+    const score = sim + (isFull ? 0.15 : -0.05) + coverage * 0.05
+      + Math.min(0.04, [...aliasNorm].length * 0.005) + cand.bonus;
+    if(!best || score > best.score) best = {cand, dist, start, end, isFull, score};
+  };
+
+  candidates.forEach(cand => {
+    [cand.name, ...cand.aliases].forEach(alias => {
+      const aliasNorm = normalizeStoreName(alias);
+      if(!aliasNorm) return;
+      consider(cand, aliasNorm, norm, 0, norm.length);
+      if(cand.memo) return;   // 既存メモは全体一致に近い場合だけ使う
+      // 支店名つき（例：イオソ長崎店）でも拾えるよう、候補長±1の窓でも比較する
+      const aLen = [...aliasNorm].length;
+      for(let w = Math.max(2, aLen - 1); w <= aLen + 1; w++){
+        for(let start = 0; start + w <= norm.length; start++){
+          if(start === 0 && start + w === norm.length) continue;
+          consider(cand, aliasNorm, norm.slice(start, start + w), start, start + w);
+        }
+      }
+    });
+  });
+
+  if(!best) return {store: original, original, corrected: false};
+  let result;
+  if(best.isFull){
+    result = best.cand.name;
+  } else {
+    // 一致した部分だけを候補名に置き換え、前後（支店名など）は元の表記のまま残す
+    const srcChars = [...original];
+    const from = map[best.start];
+    const to = best.end < map.length ? map[best.end] : srcChars.length;
+    result = srcChars.slice(0, from).join("") + best.cand.name + srcChars.slice(to).join("");
+  }
+  return {store: result, original, corrected: result !== original};
+}
+
+function extractReceipt(text, now, memoCandidates){
   const normalized = ocrNormalizeText(text);
   const lines = normalized.split("\n").map(l => l.trim()).filter(Boolean);
   const {amount, amountLabel} = ocrExtractAmount(lines);
+  const rawStore = ocrExtractStore(lines);
+  const fixed = correctStoreName(rawStore, memoCandidates);
   return {
     amount,
     amountLabel,
     date: ocrExtractDate(normalized, now),
-    store: ocrExtractStore(lines)
+    store: fixed.store,
+    storeOriginal: fixed.original,
+    storeCorrected: fixed.corrected
   };
 }
 // ---- /レシートOCR抽出 ----
@@ -532,15 +682,21 @@ function App(){
       ]);
       const text = (data && data.text) || "";
       if(!text.trim()) throw new Error("ocr-empty");
-      const r = extractReceipt(text);
+      const r = extractReceipt(text, null, items.map(i => i.memo));
       const filled = [];
       if(r.amount){ setAmt(String(r.amount)); filled.push("金額 " + yen(r.amount)); }
       if(r.date){ setDate(r.date); filled.push("日付 " + fmtDate(r.date)); }
-      if(r.store){ setMemo(r.store.slice(0, 60)); filled.push("メモ「" + r.store + "」"); }
+      if(r.store){
+        setMemo(r.store.slice(0, 60));
+        filled.push(r.storeCorrected
+          ? "メモ「" + r.store + "」（読み取り「" + r.storeOriginal + "」から補正）"
+          : "メモ「" + r.store + "」");
+      }
       if(filled.length === 0){
         setOcrError("金額・日付・店名を読み取れませんでした。レシート全体が入るよう、明るい場所でまっすぐ撮り直すか、手で入力してください。");
       } else {
-        setOcrSummary({filled, amountLabel: r.amountLabel, hasAmount: !!r.amount});
+        setOcrSummary({filled, amountLabel: r.amountLabel, hasAmount: !!r.amount,
+          storeCorrection: r.storeCorrected ? {from: r.storeOriginal, to: r.store} : null});
       }
     }catch(e){
       setOcrError(e && e.message === "tesseract-load"
@@ -993,6 +1149,8 @@ function App(){
               入力欄に入れました：{ocrSummary.filled.join("／")}
               {ocrSummary.hasAmount && ocrSummary.amountLabel
                 ? `（金額は${ocrSummary.amountLabel}から）` : ""}
+              {ocrSummary.storeCorrection
+                ? `（店名は「${ocrSummary.storeCorrection.from}」を「${ocrSummary.storeCorrection.to}」に補正）` : ""}
               。読み違いがないか確認してから「登録する」を押してください。
             </div>
           )}
