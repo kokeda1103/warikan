@@ -2,6 +2,7 @@
 // 変更点: UID判定 / 購読エラー表示と再購読 / 二重登録防止 / 同時編集の競合検知(version)
 //         CSV出力 / 即時精算 / 変更履歴(items/{id}/history)
 //         前回複製 / 検索・絞り込み / 月別集計 / 予算表示(meta/budget)
+//         レシート無料OCR試作(Tesseract.js遅延読み込み・端末内処理のみ、写真は保存/送信しない)
 // 既存構造 rooms/main/items, settlements, meta/names と互換。旧データ(version/statusなし)も読める。
 const {useState, useEffect, useMemo, useRef} = React;
 const {Icon, Button, Chip, Card, Segment, Field, Notice} = window.UI;
@@ -82,6 +83,208 @@ function parseAmount(v){
 }
 function validDate(v){ return /^\d{4}-\d{2}-\d{2}$/.test(v); }
 
+// ---- レシートOCR抽出（純粋関数・テスト対象） ----
+// OCRテキストから合計金額・日付・店名候補を取り出す。写真そのものは扱わない。
+function ocrNormalizeText(text){
+  return String(text || "")
+    .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248))
+    .replace(/[Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248))
+    .replace(/，/g, ",")
+    .replace(/[￥¥]/g, "¥")
+    .replace(/\r\n?/g, "\n");
+}
+const ocrCompact = s => String(s).replace(/[\s　]+/g, "");
+
+// 1行の中の金額候補（日付・時刻・%・数量・電話番号の断片は除く）
+function ocrAmountsInLine(line){
+  const s = line
+    .replace(/\d{4}\s*[\/\-.年]\s*\d{1,2}\s*[\/\-.月]\s*\d{1,2}\s*日?/g, " ")
+    .replace(/\d{1,2}\s*月\s*\d{1,2}\s*日/g, " ")
+    .replace(/\d{1,2}:\d{2}(:\d{2})?/g, " ")
+    .replace(/\d+(?:\.\d+)?\s*%/g, " ")
+    .replace(/\d+\s*(点|個|本|枚|袋|人|名|回|階|歳)/g, " ")
+    // 数字の途中の O は 0 の読み違いとして直す（例: 1,O80）
+    .replace(/(\d)[Oo](?=[\d,])/g, "$10")
+    .replace(/([,\d])[Oo](?=\d)/g, "$10");
+  const out = [];
+  const re = /(?<![\d\-.])(¥\s*)?(\d{1,3}(?:,\d{3})+|\d{2,7})(?:\.\d{2})?(\s*円)?(?![\d\-])/g;
+  let m;
+  while((m = re.exec(s)) !== null){
+    const value = Number(m[2].replace(/,/g, ""));
+    if(value >= 1 && value <= MAX)
+      out.push({value, hasYen: !!(m[1] || m[3]), hasComma: m[2].includes(","), index: m.index});
+  }
+  return out;
+}
+
+// 合計らしい行のキーワード（強い順）と、金額候補から外す行
+const OCR_STRONG = ["税込合計","合計金額","合計額","総合計","お支払い金額","お支払金額","お支払い","お支払",
+  "支払い金額","支払金額","支払額","ご請求金額","請求金額","請求額","お買上げ合計","お買い上げ合計",
+  "お買上金額","お買い上げ金額","買上合計","ご利用金額","ご利用額","利用金額","利用額",
+  "領収金額","お会計","会計金額","合計"];
+const OCR_MEDIUM = [["税込",62],["クレジット",58],["カード支払",58],["現金",52],["小計",34],["金額",40]];
+const OCR_EXCLUDE = ["お釣り","おつり","釣銭","お預り","お預かり","預り金","ポイント","残高","割引","値引",
+  "クーポン","消費税","内税","外税","税率","対象額","単価","電話","TEL","登録番号","インボイス","領収書No","レシートNo"];
+
+function ocrExtractAmount(lines){
+  const compactLines = lines.map(ocrCompact);
+  const candidates = [];
+  lines.forEach((line, i) => {
+    const c = compactLines[i];
+    if(!c) return;
+    const strong = OCR_STRONG.find(k => c.includes(k));
+    const excluded = OCR_EXCLUDE.some(k => c.includes(k));
+    // お釣り・ポイント等の行は候補にしない（同じ行に合計がある場合だけ拾う）
+    if(excluded && !strong) return;
+    const amounts = ocrAmountsInLine(line);
+    // 合計の行に金額がなく、次の行に金額だけある形（ラベルと金額が別行）
+    const prevStrong = !strong && !excluded && amounts.length > 0 && i > 0 &&
+      OCR_STRONG.some(k => compactLines[i - 1].includes(k)) &&
+      ocrAmountsInLine(lines[i - 1]).length === 0;
+    amounts.forEach(a => {
+      let score = 10;
+      let label = "最大の金額候補";
+      if(strong){ score = 100; label = "「" + strong + "」の行"; }
+      else if(prevStrong){ score = 88; label = "合計の次の行"; }
+      else {
+        const med = OCR_MEDIUM.find(([k]) => c.includes(k));
+        if(med){ score = med[1]; label = "「" + med[0] + "」の行"; }
+      }
+      if(a.hasYen) score += 8;
+      if(a.hasComma) score += 4;
+      score += Math.min(10, Math.log10(a.value) * 2);
+      if(a.value < 50 && !strong && !prevStrong) score -= 20;
+      // 年号らしい4桁（円・カンマなし）は金額らしくない
+      if(a.value >= 1900 && a.value <= 2100 && !a.hasYen && !a.hasComma && !strong) score -= 30;
+      candidates.push({value: a.value, score, label, line: i});
+    });
+  });
+  if(candidates.length === 0) return {amount: null, amountLabel: ""};
+  candidates.sort((x, y) => y.score - x.score || y.value - x.value || x.line - y.line);
+  return {amount: candidates[0].value, amountLabel: candidates[0].label};
+}
+
+function ocrValidYmd(y, m, d){
+  if(y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(y, m - 1, d);
+  if(dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  return `${y}-${pad(m)}-${pad(d)}`;
+}
+
+function ocrExtractDate(text, now){
+  const today = toDateStr(now || new Date());
+  const found = [];
+  const push = (y, m, d, prio) => {
+    const s = ocrValidYmd(y, m, d);
+    if(s) found.push({s, prio});
+  };
+  let m;
+  const era = /令和\s*(元|\d{1,2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/g;
+  while((m = era.exec(text)) !== null)
+    push(2018 + (m[1] === "元" ? 1 : Number(m[1])), Number(m[2]), Number(m[3]), 0);
+  const full = /(20\d{2})\s*[年\/\-.]\s*(\d{1,2})\s*[月\/\-.]\s*(\d{1,2})\s*日?/g;
+  while((m = full.exec(text)) !== null)
+    push(Number(m[1]), Number(m[2]), Number(m[3]), 1);
+  if(found.length === 0){
+    // 年なし（M月D日）は今年、未来になるなら去年として扱う
+    const md = /(\d{1,2})\s*月\s*(\d{1,2})\s*日/g;
+    const baseYear = (now || new Date()).getFullYear();
+    while((m = md.exec(text)) !== null){
+      let s = ocrValidYmd(baseYear, Number(m[1]), Number(m[2]));
+      if(s && s > today) s = ocrValidYmd(baseYear - 1, Number(m[1]), Number(m[2]));
+      if(s) found.push({s, prio: 2});
+    }
+  }
+  if(found.length === 0) return "";
+  found.sort((a, b) => a.prio - b.prio);
+  // 未来日は読み違いの可能性が高いので、過去〜今日の候補を優先する
+  const past = found.find(f => f.s <= today);
+  return (past || found[0]).s;
+}
+
+const OCR_STORE_EXCLUDE = ["領収書","レシート","ありがとう","またのご来店","TEL","電話","FAX","登録番号",
+  "インボイス","適格請求書","住所","営業時間","ポイント","クーポン","http","www.","@","〒","No.","NO."];
+const OCR_STORE_HINT = ["店","ストア","マート","スーパー","コンビニ","薬局","ドラッグ","カフェ","レストラン",
+  "食堂","市場","ホームセンター","百貨店","モール","SHOP","STORE","MART","CAFE"];
+
+function ocrExtractStore(lines){
+  let best = null;
+  lines.slice(0, 10).forEach((raw, i) => {
+    // 日本語の文字間に入った空白は詰める（OCRが分かち書きしやすい）
+    let s = raw.replace(/([぀-ヿ一-鿿])\s+(?=[぀-ヿ一-鿿])/g, "$1").trim();
+    s = s.replace(/^[*＊#＃\-_=~〜・:：]+/, "").replace(/[*＊#＃\-_=~〜・:：]+$/, "").trim();
+    const c = ocrCompact(s);
+    if(c.length < 2 || c.length > 30) return;
+    if(OCR_STORE_EXCLUDE.some(k => c.includes(k))) return;
+    if(/^\d+$/.test(c)) return;                                   // 数字だけ
+    if((c.match(/\d/g) || []).length > c.length / 2) return;      // 数字が多すぎる
+    if(/\d{1,2}:\d{2}/.test(c)) return;                           // 時刻
+    if(/(都|道|府|県).{0,12}(市|区|町|村)/.test(c) && /(丁目|番地|号|\d+-\d+)/.test(c)) return; // 住所
+    if(!/[぀-ヿ一-鿿A-Za-z]/.test(c)) return;
+    let score = 30 - i * 3;                                       // 上の行ほど店名らしい
+    if(OCR_STORE_HINT.some(k => c.includes(k))) score += 12;
+    if(c.length >= 3 && c.length <= 16) score += 6;
+    if(/[぀-ヿ一-鿿]/.test(c)) score += 4;
+    if(!best || score > best.score) best = {store: s, score};
+  });
+  return best ? best.store : "";
+}
+
+function extractReceipt(text, now){
+  const normalized = ocrNormalizeText(text);
+  const lines = normalized.split("\n").map(l => l.trim()).filter(Boolean);
+  const {amount, amountLabel} = ocrExtractAmount(lines);
+  return {
+    amount,
+    amountLabel,
+    date: ocrExtractDate(normalized, now),
+    store: ocrExtractStore(lines)
+  };
+}
+// ---- /レシートOCR抽出 ----
+
+// Tesseract.js はボタン押下時にだけCDNから読み込む（通常表示を重くしない）
+let tesseractLoadPromise = null;
+function loadTesseract(){
+  if(window.Tesseract) return Promise.resolve(window.Tesseract);
+  if(!tesseractLoadPromise){
+    tesseractLoadPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+      s.async = true;
+      s.onload = () => window.Tesseract
+        ? resolve(window.Tesseract)
+        : reject(new Error("tesseract-load"));
+      s.onerror = () => { tesseractLoadPromise = null; reject(new Error("tesseract-load")); };
+      document.head.appendChild(s);
+    });
+  }
+  return tesseractLoadPromise;
+}
+
+// 読み取り前に長辺を縮小し、白黒・コントラストを整える（端末内処理のみ）
+async function prepareReceiptImage(file){
+  try{
+    if(!window.createImageBitmap) return file;
+    let bitmap;
+    try{ bitmap = await createImageBitmap(file, {imageOrientation: "from-image"}); }
+    catch(e){ bitmap = await createImageBitmap(file); }
+    const maxSide = 2200;
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    try{ ctx.filter = "grayscale(1) contrast(1.15)"; }catch(e){}
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    if(bitmap.close) bitmap.close();
+    const blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.92));
+    return blob || file;
+  }catch(e){
+    return file;
+  }
+}
+
 // ---- CSV（UTF-8 BOM付き・Excelで文字化けしない） ----
 const csvCell = v => {
   const s = v === null || v === undefined ? "" : String(v);
@@ -150,6 +353,13 @@ function App(){
   // 二重実行防止
   const [busy, setBusy] = useState("");              // add|edit|settle|undoSettle|delete|reset
   const pendingAddRef = useRef(null);                // 送信中の登録IDを固定（再試行でも同じID）
+
+  // レシートOCR（試作）
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState(null);  // {label, pct}
+  const [ocrError, setOcrError] = useState("");
+  const [ocrSummary, setOcrSummary] = useState(null);    // {filled:[...], amountLabel}
+  const receiptInputRef = useRef(null);
 
   const me = role || "A";
   const partner = other(me);
@@ -255,7 +465,7 @@ function App(){
 
   // ---- 登録（二重登録防止：送信中は無効化、IDは送信開始時に固定して再試行でも再利用） ----
   const add = async () => {
-    if(busy) return;
+    if(busy || ocrBusy) return;
     const p = parseAmount(amt);
     if(p.error) return setErr(p.error);
     if(!validDate(date)) return setErr("日付を入力してください");
@@ -284,6 +494,63 @@ function App(){
     setAmt(String(it.amount)); setMemo(it.memo || ""); setDate(todayStr()); setErr("");
     setNotice("前回の内容を入力欄に入れました。確認して「登録する」を押してください。");
     window.scrollTo({top: 0, behavior: "smooth"});
+  };
+
+  // ---- レシートOCR：端末内だけで読み取り、結果を入力欄へ入れる（登録はしない） ----
+  const runReceiptOcr = async file => {
+    if(!file || ocrBusy) return;
+    if(file.type && !file.type.startsWith("image/")){
+      setOcrSummary(null);
+      setOcrError("画像ファイルを選んでください。");
+      return;
+    }
+    setOcrBusy(true);
+    setOcrError("");
+    setOcrSummary(null);
+    setErr("");
+    setOcrProgress({label: "読み取りの準備中", pct: 0});
+    const statusLabel = {
+      "loading tesseract core": "読み取りの準備中",
+      "initializing tesseract": "読み取りの準備中",
+      "loading language traineddata": "日本語データを読み込み中（初回は少し時間がかかります）",
+      "initializing api": "読み取りの準備中",
+      "recognizing text": "レシートを読み取り中"
+    };
+    let worker = null;
+    try{
+      const Tesseract = await loadTesseract();
+      const image = await prepareReceiptImage(file);
+      worker = await Tesseract.createWorker("jpn+eng", 1, {
+        logger: m => setOcrProgress({
+          label: statusLabel[m.status] || "読み取り中",
+          pct: Math.round((m.progress || 0) * 100)
+        })
+      });
+      const {data} = await Promise.race([
+        worker.recognize(image),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("ocr-timeout")), 120000))
+      ]);
+      const text = (data && data.text) || "";
+      if(!text.trim()) throw new Error("ocr-empty");
+      const r = extractReceipt(text);
+      const filled = [];
+      if(r.amount){ setAmt(String(r.amount)); filled.push("金額 " + yen(r.amount)); }
+      if(r.date){ setDate(r.date); filled.push("日付 " + fmtDate(r.date)); }
+      if(r.store){ setMemo(r.store.slice(0, 60)); filled.push("メモ「" + r.store + "」"); }
+      if(filled.length === 0){
+        setOcrError("金額・日付・店名を読み取れませんでした。レシート全体が入るよう、明るい場所でまっすぐ撮り直すか、手で入力してください。");
+      } else {
+        setOcrSummary({filled, amountLabel: r.amountLabel, hasAmount: !!r.amount});
+      }
+    }catch(e){
+      setOcrError(e && e.message === "tesseract-load"
+        ? "読み取り機能を読み込めませんでした。通信環境を確認して、もう一度試すか、手で入力してください。"
+        : "レシートを読み取れませんでした。レシート全体が入るよう、明るい場所でまっすぐ撮り直すか、手で入力してください。");
+    }finally{
+      if(worker){ try{ await worker.terminate(); }catch(e){} }
+      setOcrBusy(false);
+      setOcrProgress(null);
+    }
   };
 
   const startEdit = it => {
@@ -702,6 +969,35 @@ function App(){
       )}
 
       <Card title="支払いを追加">
+        <div className="ocr-box">
+          <Button variant="secondary" block disabled={ocrBusy || !!busy}
+            onClick={() => receiptInputRef.current && receiptInputRef.current.click()}>
+            <Icon name="camera" />{ocrBusy ? "読み取り中…" : "レシートを撮って読み取る"}
+          </Button>
+          <input ref={receiptInputRef} type="file" accept="image/*" capture="environment"
+            style={{display: "none"}} aria-hidden="true" tabIndex={-1}
+            onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; runReceiptOcr(f); }} />
+          <div className="note ocr-note">
+            写真は保存・送信されず、この端末の中だけで読み取ります。読み取った金額・日付・店名は下の入力欄に入るので、登録前に確認・修正してください。
+          </div>
+          {ocrProgress && (
+            <div className="ocr-progress" role="status" aria-live="polite">
+              <div className="ocr-progress-label">{ocrProgress.label}… {ocrProgress.pct}%</div>
+              <div className="budget-bar">
+                <div className="budget-fill" style={{width: ocrProgress.pct + "%"}}></div>
+              </div>
+            </div>
+          )}
+          {ocrSummary && (
+            <div className="ocr-result" role="status">
+              入力欄に入れました：{ocrSummary.filled.join("／")}
+              {ocrSummary.hasAmount && ocrSummary.amountLabel
+                ? `（金額は${ocrSummary.amountLabel}から）` : ""}
+              。読み違いがないか確認してから「登録する」を押してください。
+            </div>
+          )}
+          {ocrError && <div className="err" role="alert">{ocrError}</div>}
+        </div>
         <Field label="支払った人">
           <Segment value={payer} onChange={setPayer}
             options={[{value:"A", label: label("A")}, {value:"B", label: label("B")}]} />
@@ -728,11 +1024,11 @@ function App(){
             value={memo} onChange={e => setMemo(e.target.value)}
             onKeyDown={e => e.key === "Enter" && add()} />
         </Field>
-        <Button variant="primary" block onClick={add} disabled={!!busy}>
-          <Icon name="plus" />{busy === "add" ? "登録中…" : "登録する"}
+        <Button variant="primary" block onClick={add} disabled={!!busy || ocrBusy}>
+          <Icon name="plus" />{busy === "add" ? "登録中…" : ocrBusy ? "読み取り中…" : "登録する"}
         </Button>
         <div className="acts">
-          <Button variant="secondary" disabled={!!busy || items.length === 0} onClick={() => duplicate(null)}>前回を複製</Button>
+          <Button variant="secondary" disabled={!!busy || ocrBusy || items.length === 0} onClick={() => duplicate(null)}>前回を複製</Button>
         </div>
       </Card>
 

@@ -220,3 +220,12 @@ details.sett summary::-webkit-details-marker{display:none}
 .budget-fill{height:100%;background:var(--gain);border-radius:99px}
 .budget-fill.over{background:var(--loss)}
 .budget-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+
+/* ---- レシートOCR（試作） ---- */
+.ocr-box{border:1px dashed var(--line);border-radius:16px;padding:14px;margin-bottom:20px;background:var(--line-soft)}
+.ocr-box .btn-secondary{width:100%}
+.ocr-note{margin-top:10px}
+.ocr-progress{margin-top:12px}
+.ocr-progress-label{font-size:12px;color:var(--sub);font-weight:600;margin-bottom:6px}
+.ocr-result{margin-top:12px;background:var(--gain-bg);color:var(--gain-text);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.625}
+.ocr-box .err{margin-top:12px}
