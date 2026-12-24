@@ -1,6 +1,6 @@
 // 割り勘・精算 v2（作業コピー・未デプロイ）
 // 変更点: UID判定 / 購読エラー表示と再購読 / 二重登録防止 / 同時編集の競合検知(version)
-//         CSV出力 / 精算の承認(proposed→confirmed) / 変更履歴(items/{id}/history)
+//         CSV出力 / 即時精算 / 変更履歴(items/{id}/history)
 //         前回複製 / 検索・絞り込み / 月別集計 / 予算表示(meta/budget)
 // 既存構造 rooms/main/items, settlements, meta/names と互換。旧データ(version/statusなし)も読める。
 const {useState, useEffect, useMemo, useRef} = React;
@@ -148,7 +148,7 @@ function App(){
   const [month, setMonth] = useState(monthStr());
 
   // 二重実行防止
-  const [busy, setBusy] = useState("");              // add|edit|settle|undoSettle|confirm|reject|delete|reset
+  const [busy, setBusy] = useState("");              // add|edit|settle|undoSettle|delete|reset
   const pendingAddRef = useRef(null);                // 送信中の登録IDを固定（再試行でも同じID）
 
   const me = role || "A";
@@ -157,9 +157,8 @@ function App(){
   const stats = useMemo(() => calc(unsettled, me), [unsettled, me]);
   const label = s => names[s] || (s === role ? "自分" : "相手");
   const burdenLabel = b => b === "split" ? "割り勘" : `${label(b)}の分`;
-  const statusOf = s => s.status || "confirmed";     // 旧データは確定扱い
-  const pendingSettlement = settlements.find(s => statusOf(s) === "proposed") || null;
-  const latestConfirmedId = (settlements.find(s => statusOf(s) === "confirmed") || {}).id || null;
+  // 既存のproposedデータも確定扱いで表示する（承認フローは廃止）
+  const latestSettlementId = (settlements[0] || {}).id || null;
 
   // 絞り込み後の未精算
   const filtered = useMemo(() => {
@@ -400,28 +399,23 @@ function App(){
     downloadCsv(`warikan-items-${todayStr()}.csv`, rows);
   };
   const exportSettlementsCsv = () => {
-    const rows = [["精算日時","状態","提案した人","承認した人","支払う人","受け取る人","金額","件数","合計"]];
+    const rows = [["精算日時","状態","精算した人","支払う人","受け取る人","金額","件数","合計"]];
     [...settlements].sort((a, b) => a.createdAt - b.createdAt)
-      .forEach(s => rows.push([fmtDateTime(s.createdAt),
-        statusOf(s) === "proposed" ? "承認待ち" : "確定",
-        label(s.proposedBy || s.by), s.confirmedBy ? label(s.confirmedBy) : "",
+      .forEach(s => rows.push([fmtDateTime(s.createdAt), "確定",
+        label(s.by || s.proposedBy),
         s.from ? label(s.from) : "", s.to ? label(s.to) : "", s.amount, s.count, s.total]));
     downloadCsv(`warikan-settlements-${todayStr()}.csv`, rows);
   };
 
-  // ---- 精算の提案：未精算を精算済みに移し、相手の承認待ちにする ----
+  // ---- 精算：未精算をそのまま精算済みに移して確定する ----
   const settle = async () => {
     if(busy || unsettled.length === 0) return;
-    if(pendingSettlement){
-      setNotice("承認待ちの精算があります。先にそちらの承認・取り消しをしてください。");
-      return;
-    }
     const b = stats.balance;
     let from = null, to = null, amount = 0;
     if(b > 0){ from = partner; to = me; amount = b; }
     else if(b < 0){ from = me; to = partner; amount = -b; }
     const who = amount === 0 ? "差額なし" : `${label(from)} から ${label(to)} へ ${yen(amount)}`;
-    if(!window.confirm(`精算を提案します。\n\n${unsettled.length}件／合計${yen(stats.total)}\n${who}\n\n相手が承認すると確定します。承認されるまでは取り消せます。\nよろしいですか？`)) return;
+    if(!window.confirm(`精算します。\n\n${unsettled.length}件／合計${yen(stats.total)}\n${who}\n\nよろしいですか？`)) return;
     const sid = uid();
     const now = Date.now();
     setBusy("settle");
@@ -434,35 +428,17 @@ function App(){
           version: firebase.firestore.FieldValue.increment(1)}));
         if(k === 0) batch.set(settleCol().doc(sid), {
           createdAt: now, from, to, amount, count: unsettled.length, total: stats.total,
-          by: me, status: "proposed", proposedBy: me, confirmedBy: null, confirmedAt: null});
+          by: me, status: "confirmed", proposedBy: me, confirmedBy: me, confirmedAt: now});
         await batch.commit();
       }
       setEditId(null);
-      setNotice(`精算を提案しました（${who}）。${label(partner)}の承認待ちです。`);
+      setNotice(`精算しました（${who}）。`);
     }catch(e){
-      setNotice("精算の提案に失敗しました。（" + e.code + "）");
+      setNotice("精算に失敗しました。（" + e.code + "）");
     }finally{ setBusy(""); }
   };
 
-  // ---- 精算の承認（提案した本人以外） ----
-  const confirmSettlement = async s => {
-    if(busy) return;
-    if((s.proposedBy || s.by) === me){
-      setNotice("自分が提案した精算は、自分では承認できません。相手の承認を待ってください。");
-      return;
-    }
-    if(!window.confirm("この精算を承認して確定しますか？")) return;
-    setBusy("confirm");
-    try{
-      await settleCol().doc(s.id).update({
-        status: "confirmed", confirmedBy: me, confirmedAt: Date.now()});
-      setNotice("精算を承認しました。");
-    }catch(e){
-      setNotice("承認に失敗しました。（" + e.code + "）");
-    }finally{ setBusy(""); }
-  };
-
-  // ---- 精算の取り消し／差し戻し（対象を未精算に戻し、履歴を消す） ----
+  // ---- 精算の取り消し（対象を未精算に戻し、履歴を消す） ----
   const revertSettlement = async (s, verb) => {
     const targets = items.filter(i => i.settlementId === s.id);
     const refs = targets.map(i => itemsCol().doc(i.id));
@@ -478,21 +454,10 @@ function App(){
     setNotice(`精算を${verb}ました。支払いは未精算に戻りました。`);
   };
 
-  const rejectSettlement = async s => {
-    if(busy) return;
-    const mine = (s.proposedBy || s.by) === me;
-    if(!window.confirm(mine ? "提案中の精算を取り消して、支払いを未精算に戻しますか？"
-                            : "この精算を差し戻して、支払いを未精算に戻しますか？")) return;
-    setBusy("reject");
-    try{ await revertSettlement(s, mine ? "取り消し" : "差し戻し"); }
-    catch(e){ setNotice("取り消しに失敗しました。（" + e.code + "）"); }
-    finally{ setBusy(""); }
-  };
-
   const undoSettle = async s => {
     if(busy) return;
-    if(statusOf(s) !== "confirmed" || s.id !== latestConfirmedId || pendingSettlement){
-      setNotice("取り消せるのは、承認待ちがなく、最新の確定済み精算だけです。");
+    if(s.id !== latestSettlementId){
+      setNotice("取り消せるのは最新の精算だけです。");
       return;
     }
     if(!window.confirm("この精算を取り消して、支払いを未精算に戻しますか？")) return;
@@ -679,38 +644,14 @@ function App(){
           </Button>
         }>支払いを削除しました</Notice>
       )}
-      {pendingSettlement && (
-        <Card title="承認待ちの精算">
-          <div className="sett-row">
-            <span style={{fontSize:14}}>
-              {pendingSettlement.amount === 0 ? "差額なし"
-                : `${label(pendingSettlement.from)} から ${label(pendingSettlement.to)} へ`}
-            </span>
-            <span className="amount-s">{pendingSettlement.amount === 0 ? "—" : yen(pendingSettlement.amount)}</span>
-          </div>
-          <div className="item-note">
-            {label(pendingSettlement.proposedBy || pendingSettlement.by)}が提案・{pendingSettlement.count}件・合計{yen(pendingSettlement.total)}
-          </div>
-          <div className="acts">
-            {(pendingSettlement.proposedBy || pendingSettlement.by) !== me && (
-              <Button variant="primary" disabled={!!busy} onClick={() => confirmSettlement(pendingSettlement)}>
-                <Icon name="check" />{busy === "confirm" ? "承認中…" : "承認して確定"}
-              </Button>
-            )}
-            <Button variant="danger" disabled={!!busy} onClick={() => rejectSettlement(pendingSettlement)}>
-              {(pendingSettlement.proposedBy || pendingSettlement.by) === me ? "提案を取り消す" : "差し戻す"}
-            </Button>
-          </div>
-        </Card>
-      )}
 
       <Card className="settle-card">
         {settleEl}
         <div className="settle-actions">
-          <Button variant="primary" block onClick={settle} disabled={unsettled.length === 0 || !!busy || !!pendingSettlement}>
-            <Icon name="check" />{busy === "settle" ? "提案中…" : "精算を提案する"}
+          <Button variant="primary" block onClick={settle} disabled={unsettled.length === 0 || !!busy}>
+            <Icon name="check" />{busy === "settle" ? "精算中…" : "精算する"}
           </Button>
-          <div className="note">押すと今の未精算が「承認待ち」になり、相手が承認すると確定します。承認前は取り消せます。提案後に登録した支払いは次の精算に入ります。</div>
+          <div className="note">押すと今の未精算が精算済みになります。精算後に登録した支払いは次の精算に入ります。</div>
         </div>
       </Card>
 
@@ -847,13 +788,12 @@ function App(){
             {settlements.map(s => {
               const list = items.filter(i => i.settlementId === s.id);
               const sg = groupByDate(list);
-              const proposed = statusOf(s) === "proposed";
-              const canUndo = !proposed && s.id === latestConfirmedId && !pendingSettlement;
+              const canUndo = s.id === latestSettlementId;
               return (
                 <details key={s.id} className="sett">
                   <summary>
                     <div className="sett-row">
-                      <Chip tone="muted"><Icon name="check" size={12} />{proposed ? "承認待ち" : "精算済み"}</Chip>
+                      <Chip tone="muted"><Icon name="check" size={12} />精算済み</Chip>
                       <span className="label">{fmtDateTime(s.createdAt)}</span>
                     </div>
                     <div className="sett-row" style={{marginTop:10}}>
@@ -864,8 +804,6 @@ function App(){
                     </div>
                     <div className="item-note">
                       {s.count}件・合計{yen(s.total)}（タップで内訳）
-                      {proposed && `／${label(s.proposedBy || s.by)}が提案`}
-                      {!proposed && s.confirmedBy && `／${label(s.confirmedBy)}が承認`}
                     </div>
                   </summary>
                   {sg.map(([d, l]) => (
@@ -880,18 +818,9 @@ function App(){
                     </div>
                   ))}
                   <div className="acts">
-                    {proposed
-                      ? <>
-                          {(s.proposedBy || s.by) !== me && (
-                            <Button variant="primary" small disabled={!!busy} onClick={() => confirmSettlement(s)}>承認して確定</Button>
-                          )}
-                          <Button variant="danger" small disabled={!!busy} onClick={() => rejectSettlement(s)}>
-                            {(s.proposedBy || s.by) === me ? "提案を取り消す" : "差し戻す"}
-                          </Button>
-                        </>
-                      : canUndo
-                        ? <Button variant="danger" small className="icon-btn" disabled={!!busy} onClick={() => undoSettle(s)}>この精算を取り消す</Button>
-                        : <div className="note" style={{marginTop:0}}>後の精算があるため、この精算は取り消せません</div>}
+                    {canUndo
+                      ? <Button variant="danger" small className="icon-btn" disabled={!!busy} onClick={() => undoSettle(s)}>この精算を取り消す</Button>
+                      : <div className="note" style={{marginTop:0}}>後の精算があるため、この精算は取り消せません</div>}
                   </div>
                 </details>
               );
