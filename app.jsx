@@ -1167,6 +1167,14 @@ function App(){
       if(parsed.error) return setMonthlyErr(`${it.label}: ${parsed.error}`);
       entries.push({it, value: parsed.value});
     }
+    const changes = entries.filter(({it, value}) => {
+      const e = hhExpenses.find(x => x.id === `monthly_${it.key}_${hhMonth}`);
+      return e && e.amount !== value;
+    }).map(({it, value}) => {
+      const e = hhExpenses.find(x => x.id === `monthly_${it.key}_${hhMonth}`);
+      return `${it.label}: ${yen(e.amount)} → ${value === null ? "未入力" : yen(value)}`;
+    });
+    if(changes.length && !window.confirm(`すでに登録済みの金額が変わります。\n\n${changes.join("\n")}\n\n上書きしてよろしいですか？`)) return;
     setHhBusy("saveMonthly");
     try{
       const now = Date.now(); const batch = db.batch();
