@@ -683,6 +683,7 @@ function App(){
   const [hhBudget, setHhBudget] = useState({});
   const [hhBudgetDraft, setHhBudgetDraft] = useState({});
   const [hhError, setHhError] = useState("");
+  const [trendMode, setTrendMode] = useState("total");
   const [hhMonth, setHhMonth] = useState(monthStr());
   const [hhBusy, setHhBusy] = useState("");
   const [hhForm, setHhForm] = useState({date: todayStr(), category: HCATS[3], amount: "", payer: "card", memo: ""});
@@ -1770,7 +1771,7 @@ function App(){
               const ft = FIXED_ITEMS.filter(i => i.key !== "card").reduce((n,i) => {
                 const e = hhExpenses.find(x => x.id === `monthly_${i.key}_${m}`); return n + (e ? e.amount : 0); }, 0);
               const ce = hhExpenses.find(x => x.id === `monthly_card_${m}`);
-              return {m, ft, card: ce ? ce.amount : 0};
+              const gv=k=>{const e=hhExpenses.find(x=>x.id===`monthly_${k}_${m}`);return e?e.amount:0;}; return {m, ft, card: ce ? ce.amount : 0, electric:gv('electric'), gas:gv('gas'), water:gv('water')};
             }).filter(t => t.ft > 0 || t.card > 0);
             return (<>
           <Card title="生活費（固定費中心）">
@@ -1810,24 +1811,26 @@ function App(){
 
           <Card title="推移">
             {trend.length === 0 && <div className="muted">まだ記録がありません</div>}
+            {trend.length > 0 && <div style={{display:"flex",gap:8,marginBottom:10}}>
+              <button className="btn ghost" onClick={()=>setTrendMode("total")} style={trendMode==="total"?{fontWeight:700}:{opacity:.6}}>固定費合計</button>
+              <button className="btn ghost" onClick={()=>setTrendMode("util")} style={trendMode==="util"?{fontWeight:700}:{opacity:.6}}>光熱費の内訳</button>
+            </div>}
             {trend.length > 0 && (() => {
               const W=320,H=140,pad=24;
-              const max=Math.max(1,...trend.map(x=>Math.max(x.ft,x.card)));
+              const series = trendMode==="util" ? [["electric","#059669",1],["gas","#d97706",1],["water","#0284c7",1]] : [["ft","#059669",1],["card","#059669",0.4]]; const max=Math.max(1,...trend.flatMap(x=>series.map(([k])=>x[k])));
               const X=i=> trend.length===1 ? W/2 : pad + i*(W-pad*2)/(trend.length-1);
               const Y=v=> H-18 - (v/max)*(H-36);
               const line=k=> trend.map((t,i)=>`${X(i)},${Y(t[k])}`).join(" ");
               return (<div>
                 <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",height:"auto"}}>
-                  <polyline points={line("ft")} fill="none" stroke="#059669" strokeWidth="2.5" />
-                  <polyline points={line("card")} fill="none" stroke="#059669" strokeWidth="2" opacity="0.4" />
+                  {series.map(([k,c,o])=>(<polyline key={k} points={line(k)} fill="none" stroke={c} strokeWidth="2.5" opacity={o} />))}
                   {trend.map((t,i)=>(<g key={t.m}>
-                    <circle cx={X(i)} cy={Y(t.ft)} r="3.5" fill="#059669" />
-                    <circle cx={X(i)} cy={Y(t.card)} r="3" fill="#059669" opacity="0.4" />
+                    {series.map(([k,c,o])=>(<circle key={k} cx={X(i)} cy={Y(t[k])} r="3.5" fill={c} opacity={o} />))}
                     <text x={X(i)} y={H-4} fontSize="10" textAnchor="middle" fill="currentColor">{t.m.slice(5)}月</text>
                   </g>))}
                 </svg>
                 {trend.map(t=>(<div key={t.m} className="mini"><span>{t.m.replace("-","年")}月</span><span>固定費 {yen(t.ft)}／共通カード {yen(t.card)}</span></div>))}
-                <div className="note">濃い線が固定費、薄い線が共通カードです。</div>
+                {trendMode==="util" ? <div className="note">緑が電気、橙がガス、青が水道です。</div> : <div className="note">濃い線が固定費、薄い線が共通カードです。</div>}
               </div>);
             })()}
           </Card>
