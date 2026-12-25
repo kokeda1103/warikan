@@ -8,6 +8,8 @@ const {useState, useEffect, useMemo, useRef} = React;
 const {Icon, Button, Chip, Card, Segment, Field, Notice} = window.UI;
 
 const CATS = ["食費","外食費","日用品","交通費","宿泊費","娯楽費","買い物","その他"];
+// 生活費台帳（2ページ目）専用カテゴリ。割り勘のCATSとは別に持つ
+const HCATS = ["住居","光熱費","通信費","食費","日用品","交通費","医療費","娯楽費","その他"];
 const MAX = 99999999;
 const ROOM = "main";
 
@@ -82,6 +84,38 @@ function parseAmount(v){
   return {value:n};
 }
 function validDate(v){ return /^\d{4}-\d{2}-\d{2}$/.test(v); }
+
+// ---- 生活費台帳（2ページ目・純粋関数／テスト対象） ----
+// 固定費の月次計上ID。同じ固定費・同じ月は同じIDになり、二重計上を防ぐ
+const fixedPostingId = (fixedId, yyyyMm) => `${fixedId}_${yyyyMm}`;
+// 計上日: 表示中の月の支払日（月末を超えたら月末に寄せる）
+function fixedPostingDate(yyyyMm, dueDay){
+  const [y, m] = yyyyMm.split("-").map(Number);
+  const last = new Date(y, m, 0).getDate();
+  const d = Math.min(Math.max(1, dueDay || 1), last);
+  return `${yyyyMm}-${pad(d)}`;
+}
+// 表示中の月の集計（合計・項目別・支払い元別・固定/変動別・予算使用率）
+function householdSummary(expenses, yyyyMm, budget){
+  const list = expenses.filter(e => String(e.date || "").slice(0, 7) === yyyyMm);
+  const byCat = {}; HCATS.forEach(c => byCat[c] = 0);
+  const byPayer = {A: 0, B: 0, card: 0};
+  let total = 0, fixedTotal = 0, variableTotal = 0;
+  list.forEach(e => {
+    total += e.amount;
+    if(byCat[e.category] !== undefined) byCat[e.category] += e.amount;
+    if(byPayer[e.payer] !== undefined) byPayer[e.payer] += e.amount;
+    if(e.kind === "fixed") fixedTotal += e.amount; else variableTotal += e.amount;
+  });
+  const budgetTotal = HCATS.reduce((n, c) => n + ((budget && budget[c]) || 0), 0);
+  return {list, total, byCat, byPayer, fixedTotal, variableTotal, count: list.length,
+    budgetTotal, budgetPct: budgetTotal > 0 ? Math.round(total / budgetTotal * 100) : null};
+}
+// まだ計上されていない有効な固定費だけを返す
+function unpostedFixed(fixedList, expenses, yyyyMm){
+  const posted = new Set(expenses.map(e => e.id));
+  return fixedList.filter(f => f.active !== false && !posted.has(fixedPostingId(f.id, yyyyMm)));
+}
 
 // ---- レシートOCR抽出（純粋関数・テスト対象） ----
 // OCRテキストから合計金額・日付・店名候補を取り出す。写真そのものは扱わない。
@@ -603,6 +637,8 @@ const roomRef = () => db.collection("rooms").doc(ROOM);
 const itemsCol = () => roomRef().collection("items");
 const settleCol = () => roomRef().collection("settlements");
 const metaDoc = name => roomRef().collection("meta").doc(name);
+const hhExpensesCol = () => roomRef().collection("householdExpenses");
+const hhFixedCol = () => roomRef().collection("householdFixed");
 
 // 変更履歴に残すスナップショット（idは含めない）
 function snapshotOf(it){
@@ -630,6 +666,20 @@ function App(){
   const [notice, setNotice] = useState("");
   const [undoItem, setUndoItem] = useState(null);
   const [tab, setTab] = useState("open");
+  const [page, setPage] = useState("warikan");       // warikan(1ページ目) | household(2ページ目)
+
+  // 生活費台帳（2ページ目）
+  const [hhExpenses, setHhExpenses] = useState([]);
+  const [hhFixed, setHhFixed] = useState([]);
+  const [hhBudget, setHhBudget] = useState({});
+  const [hhBudgetDraft, setHhBudgetDraft] = useState({});
+  const [hhError, setHhError] = useState("");
+  const [hhMonth, setHhMonth] = useState(monthStr());
+  const [hhBusy, setHhBusy] = useState("");
+  const [hhForm, setHhForm] = useState({date: todayStr(), category: HCATS[3], amount: "", payer: "card", memo: ""});
+  const [hhFormErr, setHhFormErr] = useState("");
+  const [fxForm, setFxForm] = useState({name: "", category: HCATS[0], amount: "", payer: "card", dueDay: "1"});
+  const [fxFormErr, setFxFormErr] = useState("");
 
   const [payer, setPayer] = useState("A");
   const [burden, setBurden] = useState("split");
@@ -721,7 +771,20 @@ function App(){
         const d = snap.data() || {};
         const b = {}; CATS.forEach(c => { if(typeof d[c] === "number") b[c] = d[c]; });
         setBudget(b);
-      }, onErr("予算"))
+      }, onErr("予算")),
+      // 生活費台帳。失敗しても1ページ目を止めないよう、エラーは2ページ目内だけに表示する
+      hhExpensesCol().onSnapshot(snap => {
+        setHhExpenses(snap.docs.map(d => ({id: d.id, ...d.data()})));
+        setHhError("");
+      }, e => setHhError("生活費の同期に失敗しています（" + (e.code || "unknown") + "）。Firestoreルールの公開が先に必要です。")),
+      hhFixedCol().onSnapshot(snap => {
+        setHhFixed(snap.docs.map(d => ({id: d.id, ...d.data()})));
+      }, e => setHhError("固定費の同期に失敗しています（" + (e.code || "unknown") + "）。")),
+      metaDoc("householdBudget").onSnapshot(snap => {
+        const d = snap.data() || {};
+        const b = {}; HCATS.forEach(c => { if(typeof d[c] === "number") b[c] = d[c]; });
+        setHhBudget(b);
+      }, e => setHhError("生活費予算の同期に失敗しています（" + (e.code || "unknown") + "）。"))
     ];
     return () => unsubs.forEach(u => u());
   }, [authUser, subNonce]);
@@ -743,6 +806,10 @@ function App(){
     return () => clearTimeout(t);
   }, [undoItem]);
   useEffect(() => { if(role) setPayer(role); }, [role]);
+  useEffect(() => {
+    const d = {}; HCATS.forEach(c => d[c] = hhBudget[c] ? String(hhBudget[c]) : "");
+    setHhBudgetDraft(d);
+  }, [hhBudget]);
 
   const signIn = async () => {
     const provider = new firebase.auth.GoogleAuthProvider();
@@ -760,6 +827,7 @@ function App(){
   const signOutGoogle = async () => {
     await auth.signOut();
     setItems([]); setSettlements([]); setUndoItem(null); setStatus("connecting");
+    setHhExpenses([]); setHhFixed([]); setHhBudget({});
   };
 
   // ---- 登録（二重登録防止：送信中は無効化、IDは送信開始時に固定して再試行でも再利用） ----
@@ -958,6 +1026,131 @@ function App(){
       await metaDoc("budget").set({[c]: v, updatedAt: Date.now()}, {merge: true});
     }catch(e){
       setNotice("予算の保存に失敗しました。（" + e.code + "）");
+    }
+  };
+
+
+  // ---- 生活費台帳（2ページ目） ----
+  const hhSummary = useMemo(() => householdSummary(hhExpenses, hhMonth, hhBudget),
+    [hhExpenses, hhMonth, hhBudget]);
+  const hhMonths = useMemo(() => {
+    const set = new Set(hhExpenses.map(e => String(e.date || "").slice(0, 7)).filter(Boolean));
+    set.add(monthStr());
+    return [...set].sort().reverse();
+  }, [hhExpenses]);
+  const payerLabel = v => v === "card" ? "共通カード" : label(v);
+
+  const addHouseholdExpense = async () => {
+    if(hhBusy) return;
+    const p = parseAmount(hhForm.amount);
+    if(p.error) return setHhFormErr(p.error);
+    if(!validDate(hhForm.date)) return setHhFormErr("日付を入力してください");
+    setHhBusy("addExpense");
+    try{
+      const now = Date.now();
+      await hhExpensesCol().doc(uid()).set({
+        date: hhForm.date, category: hhForm.category, amount: p.value,
+        payer: hhForm.payer, kind: "variable", fixedId: null,
+        memo: hhForm.memo.trim().slice(0, 60), createdAt: now, updatedAt: now});
+      setHhForm(f => ({...f, amount: "", memo: ""}));
+      setHhFormErr("");
+      setNotice("生活費を登録しました。");
+    }catch(e){
+      setHhFormErr("登録に失敗しました。（" + e.code + "）");
+    }finally{ setHhBusy(""); }
+  };
+
+  const removeHouseholdExpense = async e => {
+    if(hhBusy) return;
+    if(!window.confirm(`この生活費を削除しますか？\n\n${e.memo || e.category}／${yen(e.amount)}`)) return;
+    setHhBusy("deleteExpense");
+    try{ await hhExpensesCol().doc(e.id).delete(); }
+    catch(err){ setNotice("削除に失敗しました。（" + err.code + "）"); }
+    finally{ setHhBusy(""); }
+  };
+
+  const addFixed = async () => {
+    if(hhBusy) return;
+    const name = fxForm.name.trim();
+    if(!name) return setFxFormErr("固定費の名前を入力してください");
+    const p = parseAmount(fxForm.amount);
+    if(p.error) return setFxFormErr(p.error);
+    const dueDay = Number(fxForm.dueDay);
+    if(!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31)
+      return setFxFormErr("支払日は1〜31で入力してください");
+    setHhBusy("addFixed");
+    try{
+      const now = Date.now();
+      await hhFixedCol().doc(uid()).set({
+        name: name.slice(0, 40), category: fxForm.category, amount: p.value,
+        payer: fxForm.payer, dueDay, active: true, createdAt: now, updatedAt: now});
+      setFxForm(f => ({...f, name: "", amount: ""}));
+      setFxFormErr("");
+      setNotice("固定費を登録しました。");
+    }catch(e){
+      setFxFormErr("登録に失敗しました。（" + e.code + "）");
+    }finally{ setHhBusy(""); }
+  };
+
+  const toggleFixed = async f => {
+    if(hhBusy) return;
+    setHhBusy("toggleFixed");
+    try{
+      await hhFixedCol().doc(f.id).update({active: f.active === false, updatedAt: Date.now()});
+    }catch(e){ setNotice("固定費の更新に失敗しました。（" + e.code + "）"); }
+    finally{ setHhBusy(""); }
+  };
+
+  const removeFixed = async f => {
+    if(hhBusy) return;
+    if(!window.confirm(`固定費「${f.name}」を削除しますか？\n計上済みの生活費は消えません。`)) return;
+    setHhBusy("deleteFixed");
+    try{ await hhFixedCol().doc(f.id).delete(); }
+    catch(e){ setNotice("削除に失敗しました。（" + e.code + "）"); }
+    finally{ setHhBusy(""); }
+  };
+
+  // 表示中の月分の固定費を計上する。ID固定なので同じ月を二重計上しない
+  const postFixedForMonth = async () => {
+    if(hhBusy) return;
+    const targets = unpostedFixed(hhFixed, hhExpenses, hhMonth);
+    const monthLabel = hhMonth.replace("-", "年") + "月";
+    if(targets.length === 0){
+      setNotice(`${monthLabel}分の固定費は、すでに計上済みか対象がありません。`);
+      return;
+    }
+    const total = targets.reduce((n, f) => n + f.amount, 0);
+    if(!window.confirm(`${monthLabel}分の固定費${targets.length}件・合計${yen(total)}を生活費に計上します。\n\nよろしいですか？`)) return;
+    setHhBusy("postFixed");
+    try{
+      const now = Date.now();
+      const batch = db.batch();
+      targets.forEach(f => {
+        batch.set(hhExpensesCol().doc(fixedPostingId(f.id, hhMonth)), {
+          date: fixedPostingDate(hhMonth, f.dueDay), category: f.category,
+          amount: f.amount, payer: f.payer, kind: "fixed", fixedId: f.id,
+          memo: f.name, createdAt: now, updatedAt: now});
+      });
+      await batch.commit();
+      setNotice(`${monthLabel}分の固定費${targets.length}件を計上しました。`);
+    }catch(e){
+      setNotice("固定費の計上に失敗しました。（" + e.code + "）");
+    }finally{ setHhBusy(""); }
+  };
+
+  const saveHouseholdBudget = async c => {
+    const raw = (hhBudgetDraft[c] || "").trim();
+    const v = raw === "" ? 0 : Number(raw.replace(/[,，\s]/g, ""));
+    if(!Number.isInteger(v) || v < 0 || v > MAX){
+      setNotice("予算は0以上の整数で入力してください。");
+      setHhBudgetDraft(d => ({...d, [c]: hhBudget[c] ? String(hhBudget[c]) : ""}));
+      return;
+    }
+    if(v === (hhBudget[c] || 0)) return;
+    try{
+      await metaDoc("householdBudget").set({[c]: v, updatedAt: Date.now()}, {merge: true});
+    }catch(e){
+      setNotice("生活費予算の保存に失敗しました。（" + e.code + "）");
     }
   };
 
@@ -1217,6 +1410,16 @@ function App(){
         }>支払いを削除しました</Notice>
       )}
 
+      <div className="tabs" style={{marginBottom:16}}>
+        <Segment value={page} onChange={setPage}
+          options={[
+            {value:"warikan", label:"割り勘"},
+            {value:"household", label:"生活費"}
+          ]} />
+      </div>
+
+      {page === "warikan" && (
+      <>
       <Card className="settle-card">
         {settleEl}
         <div className="settle-actions">
@@ -1495,6 +1698,189 @@ function App(){
           <Button variant="danger" block onClick={resetAll} disabled={!!busy || (items.length === 0 && settlements.length === 0)}>全データを削除</Button>
         </div>
       </Card>
+      </>
+      )}
+
+      {page === "household" && (
+        <>
+          {hhError && <Notice>{hhError}</Notice>}
+
+          <Card title="生活費サマリー">
+            <Field label="月" htmlFor="hh-month">
+              <select id="hh-month" className="input" value={hhMonth} onChange={e => setHhMonth(e.target.value)}>
+                {hhMonths.map(m => <option key={m} value={m}>{m.replace("-", "年")}月</option>)}
+              </select>
+            </Field>
+            <div className="label">合計（{hhSummary.count}件）</div>
+            <div className="amount-xl" style={{marginBottom:14}}>{yen(hhSummary.total)}</div>
+            <div className="stats">
+              <div className="stat"><div className="label">固定費</div><div className="amount-m">{yen(hhSummary.fixedTotal)}</div></div>
+              <div className="stat"><div className="label">変動費</div><div className="amount-m">{yen(hhSummary.variableTotal)}</div></div>
+              <div className="stat"><div className="label">{label("A")}の支払</div><div className="amount-m">{yen(hhSummary.byPayer.A)}</div></div>
+              <div className="stat"><div className="label">{label("B")}の支払</div><div className="amount-m">{yen(hhSummary.byPayer.B)}</div></div>
+              <div className="stat"><div className="label">共通カード</div><div className="amount-m">{yen(hhSummary.byPayer.card)}</div></div>
+              <div className="stat"><div className="label">予算合計</div><div className="amount-m">{hhSummary.budgetTotal > 0 ? yen(hhSummary.budgetTotal) : "未設定"}</div></div>
+            </div>
+            {hhSummary.budgetTotal > 0 && (
+              <div className="budget-row">
+                <div className="sett-row">
+                  <span>予算使用率</span>
+                  <span className="label">{yen(hhSummary.total)} / {yen(hhSummary.budgetTotal)}（{hhSummary.budgetPct}%）</span>
+                </div>
+                <div className="budget-bar"><div className={"budget-fill" + (hhSummary.total > hhSummary.budgetTotal ? " over" : "")} style={{width: Math.min(100, hhSummary.budgetPct) + "%"}}></div></div>
+                {hhSummary.total > hhSummary.budgetTotal && <div className="item-note">{yen(hhSummary.total - hhSummary.budgetTotal)} 超過しています</div>}
+              </div>
+            )}
+            {HCATS.filter(c => hhSummary.byCat[c] > 0 || hhBudget[c] > 0).map(c => (
+              <div key={c} className="mini">
+                <span>{c}{hhBudget[c] > 0 ? `（予算${yen(hhBudget[c])}）` : ""}</span>
+                <span style={{fontWeight:700}}>{yen(hhSummary.byCat[c])}</span>
+              </div>
+            ))}
+            {hhSummary.count === 0 && <div className="muted">この月の生活費はまだありません</div>}
+          </Card>
+
+          <Card title="生活費を追加">
+            <Field label="支払い元">
+              <Segment value={hhForm.payer} onChange={v => setHhForm({...hhForm, payer: v})} columns={3}
+                options={[{value:"A", label: label("A")}, {value:"B", label: label("B")}, {value:"card", label:"共通カード"}]} />
+            </Field>
+            <Field label="日付" htmlFor="hh-date">
+              <input id="hh-date" className="input" type="date" value={hhForm.date}
+                onChange={e => { setHhForm({...hhForm, date: e.target.value}); setHhFormErr(""); }} />
+            </Field>
+            <Field label="項目" htmlFor="hh-cat">
+              <select id="hh-cat" className="input" value={hhForm.category}
+                onChange={e => setHhForm({...hhForm, category: e.target.value})}>
+                {HCATS.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </Field>
+            <Field label="金額（円）" htmlFor="hh-amt" error={hhFormErr}>
+              <input id="hh-amt" className="input" type="text" inputMode="numeric" placeholder="例：5000"
+                value={hhForm.amount}
+                onChange={e => { setHhForm({...hhForm, amount: e.target.value}); setHhFormErr(""); }}
+                onKeyDown={e => e.key === "Enter" && addHouseholdExpense()} />
+            </Field>
+            <Field label="メモ（任意）" htmlFor="hh-memo">
+              <input id="hh-memo" className="input" type="text" placeholder="例：電気代" maxLength={60}
+                value={hhForm.memo}
+                onChange={e => setHhForm({...hhForm, memo: e.target.value})}
+                onKeyDown={e => e.key === "Enter" && addHouseholdExpense()} />
+            </Field>
+            <Button variant="primary" block onClick={addHouseholdExpense} disabled={!!hhBusy}>
+              <Icon name="plus" />{hhBusy === "addExpense" ? "登録中…" : "登録する"}
+            </Button>
+          </Card>
+
+          <Card title={`${hhMonth.replace("-", "年")}月の生活費`}>
+            {hhSummary.list.length === 0 && <div className="muted">この月の生活費はまだありません</div>}
+            {[...hhSummary.list]
+              .sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.createdAt - a.createdAt)
+              .map(e => (
+                <div key={e.id} className="item">
+                  <div className="item-top">
+                    <span className="item-icon" aria-hidden="true">{e.category.slice(0, 1)}</span>
+                    <div className="item-main">
+                      <div className="item-title">{e.memo || e.category}</div>
+                      <div className="item-meta">
+                        <Chip tone="outline">{payerLabel(e.payer)}</Chip>
+                        <Chip tone="muted">{e.kind === "fixed" ? "固定費" : "変動費"}</Chip>
+                        <span className="item-cat">{e.category}・{fmtDate(e.date)}</span>
+                      </div>
+                    </div>
+                    <span className="amount-s">{yen(e.amount)}</span>
+                  </div>
+                  <div className="acts">
+                    <Button variant="danger" small className="icon-btn" disabled={!!hhBusy}
+                      onClick={() => removeHouseholdExpense(e)}>
+                      <Icon name="trash" />削除
+                    </Button>
+                  </div>
+                </div>
+              ))}
+          </Card>
+
+          <Card title="固定費">
+            <Button variant="primary" block onClick={postFixedForMonth} disabled={!!hhBusy || hhFixed.length === 0}>
+              <Icon name="check" />{hhBusy === "postFixed" ? "計上中…" : `${hhMonth.replace("-", "年")}月分を計上する`}
+            </Button>
+            <div className="note">表示中の月の分だけ計上します。同じ月をもう一度押しても二重には入りません。</div>
+            {hhFixed.length === 0 && <div className="muted">固定費はまだ登録されていません</div>}
+            {[...hhFixed].sort((a, b) => (a.dueDay || 1) - (b.dueDay || 1)).map(f => {
+              const posted = hhExpenses.some(e => e.id === fixedPostingId(f.id, hhMonth));
+              return (
+                <div key={f.id} className="item">
+                  <div className="item-top">
+                    <span className="item-icon" aria-hidden="true">{f.category.slice(0, 1)}</span>
+                    <div className="item-main">
+                      <div className="item-title">{f.name}</div>
+                      <div className="item-meta">
+                        <Chip tone="outline">{payerLabel(f.payer)}</Chip>
+                        <Chip tone="muted">{f.active === false ? "停止中" : posted ? "今月計上済み" : "未計上"}</Chip>
+                        <span className="item-cat">{f.category}・毎月{f.dueDay}日</span>
+                      </div>
+                    </div>
+                    <span className="amount-s">{yen(f.amount)}</span>
+                  </div>
+                  <div className="acts">
+                    <Button variant="secondary" small disabled={!!hhBusy} onClick={() => toggleFixed(f)}>
+                      {f.active === false ? "再開" : "停止"}
+                    </Button>
+                    <Button variant="danger" small className="icon-btn" disabled={!!hhBusy} onClick={() => removeFixed(f)}>
+                      <Icon name="trash" />削除
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="label" style={{margin:"16px 0 8px"}}>固定費を追加</div>
+            <Field label="名前" htmlFor="fx-name" error={fxFormErr}>
+              <input id="fx-name" className="input" type="text" placeholder="例：家賃" maxLength={40}
+                value={fxForm.name}
+                onChange={e => { setFxForm({...fxForm, name: e.target.value}); setFxFormErr(""); }} />
+            </Field>
+            <Field label="支払い元">
+              <Segment value={fxForm.payer} onChange={v => setFxForm({...fxForm, payer: v})} columns={3}
+                options={[{value:"A", label: label("A")}, {value:"B", label: label("B")}, {value:"card", label:"共通カード"}]} />
+            </Field>
+            <Field label="項目" htmlFor="fx-cat">
+              <select id="fx-cat" className="input" value={fxForm.category}
+                onChange={e => setFxForm({...fxForm, category: e.target.value})}>
+                {HCATS.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </Field>
+            <Field label="月額（円）" htmlFor="fx-amt">
+              <input id="fx-amt" className="input" type="text" inputMode="numeric" placeholder="例：77815"
+                value={fxForm.amount}
+                onChange={e => { setFxForm({...fxForm, amount: e.target.value}); setFxFormErr(""); }} />
+            </Field>
+            <Field label="支払日（1〜31）" htmlFor="fx-due">
+              <input id="fx-due" className="input" type="text" inputMode="numeric"
+                value={fxForm.dueDay}
+                onChange={e => { setFxForm({...fxForm, dueDay: e.target.value}); setFxFormErr(""); }} />
+            </Field>
+            <Button variant="secondary" block onClick={addFixed} disabled={!!hhBusy}>
+              <Icon name="plus" />{hhBusy === "addFixed" ? "登録中…" : "固定費を登録する"}
+            </Button>
+          </Card>
+
+          <Card title="生活費の月予算">
+            <div className="label" style={{marginBottom:8}}>項目別の月予算（円・空欄で未設定）</div>
+            <div className="budget-grid">
+              {HCATS.map(c => (
+                <Field key={c} label={c} htmlFor={"hhbd-" + c}>
+                  <input id={"hhbd-" + c} className="input" type="text" inputMode="numeric" placeholder="未設定"
+                    value={hhBudgetDraft[c] || ""}
+                    onChange={e => setHhBudgetDraft({...hhBudgetDraft, [c]: e.target.value})}
+                    onBlur={() => saveHouseholdBudget(c)} />
+                </Field>
+              ))}
+            </div>
+          </Card>
+        </>
+      )}
+
     </div>
   );
 }
