@@ -689,7 +689,7 @@ function App(){
   const [trips, setTrips] = useState([]);
   const [tripError, setTripError] = useState("");
   const [tripForm, setTripForm] = useState({title:"", date: todayStr()});
-  const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:"", stay:"", url:"", kind:"観光", tmode:"", tdep:"", tfrom:"", tto:""});
+  const [aiText, setAiText] = useState(""); const [aiMsg, setAiMsg] = useState(""); const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:"", stay:"", url:"", kind:"観光", tmode:"", tdep:"", tfrom:"", tto:""});
   const [selTrip, setSelTrip] = useState("");
   const [hhMonth, setHhMonth] = useState(monthStr());
   const [hhBusy, setHhBusy] = useState("");
@@ -1909,15 +1909,24 @@ function App(){
               <div style={{fontWeight:700,marginBottom:6}}>候補</div>
               {candidates.map((st,i)=>(
                 <div key={i} className="mini">
-                  <span>{st.name}{st.want ? " ♥"+st.want : ""}{st.memo ? <div className="note">{st.memo}</div> : null}</span>
+                  <span>{st.name}{st.want ? " ♥"+st.want : ""}{st.vote ? "（"+st.vote+"）" : ""}{st.memo ? <div className="note">{st.memo}</div> : null}{st.url ? <div className="note"><a href={st.url} target="_blank" rel="noreferrer">出典</a></div> : null}</span>
                   <span>
-                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,...candidates.map((c,j)=>j===i?{...c,want:(c.want||0)+1}:c)])}>♥行きたい</button>
+                    {["行きたい","どちらでも","保留","見送り"].map(v=><button key={v} className="btn ghost" style={st.vote===v?{fontWeight:700}:{}} onClick={async()=>await saveAll(cur,[...stops,...candidates.map((c,j)=>j===i?{...c,vote:v}:c)])}>{v}</button>)}
                     <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])}>計画に入れる</button>
                     <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,...candidates.filter((_,j)=>j!==i)])}>削除</button>
                   </span>
                 </div>
               ))}
             </div>}
+            <details style={{margin:"12px 0"}}><summary style={{cursor:"pointer",fontWeight:700}}>AIにおすすめを聞く</summary>
+              <div className="note">MuseにInstagram中心で候補8件を調べてもらう依頼文をコピーして、結果のJSONを貼り付けると候補に入ります。</div>
+              <Button variant="ghost" block onClick={async()=>{const t="旅行「"+cur.title+"」（"+cur.date+"）のおすすめ場所を、Instagramで人気のものを中心に8件まで調べてください。実在と営業状況も確認し、混雑や注意点も付けてください。結果はJSON配列のみで、各要素は {\"name\":\"場所名\",\"memo\":\"おすすめ理由・注意点\",\"url\":\"出典URL\"} の形にしてください。"; try{await navigator.clipboard.writeText(t); setAiMsg("依頼文をコピーしました");}catch(e){setAiMsg(t);}}}>Museへの依頼文をコピー</Button>
+              <Field label="AIの結果JSONを貼り付け" htmlFor="aiJson">
+                <textarea id="aiJson" className="input" rows={4} placeholder='[{"name":"場所名","memo":"理由","url":"https://…"}]' value={aiText} onChange={e=>setAiText(e.target.value)} />
+              </Field>
+              <Button variant="ghost" block disabled={!aiText.trim()} onClick={async()=>{try{const arr=JSON.parse(aiText); const list=(Array.isArray(arr)?arr:[]).filter(x=>x&&x.name).slice(0,8).map(x=>({name:String(x.name).slice(0,60),time:"",day:1,memo:String(x.memo||"").slice(0,100),url:String(x.url||""),status:"candidate"})); if(!list.length){setAiMsg("取り込める候補がありませんでした");return;} await saveAll(cur,[...stops,...candidates,...list]); setAiText(""); setAiMsg(list.length+"件を候補に入れました");}catch(e){setAiMsg("JSONの形が違うみたいです");}}}>候補に取り込む</Button>
+              {aiMsg && <div className="note">{aiMsg}</div>}
+            </details>
             <Field label="場所" htmlFor="stopName">
               <input id="stopName" className="input" type="text" placeholder="例：グラバー園" maxLength={60} value={stopForm.name} onChange={e=>setStopForm({...stopForm,name:e.target.value})} />
             </Field>
