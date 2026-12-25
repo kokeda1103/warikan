@@ -1575,6 +1575,11 @@ function App(){
           <Segment value={burden} onChange={setBurden} columns={3}
             options={[{value:"split", label:"割り勘"}, {value:"A", label: label("A") + "の分"}, {value:"B", label: label("B") + "の分"}]} />
         </Field>
+        <Field label="金額（円）" htmlFor="amt" error={err}>
+          <input id="amt" className="input" type="text" inputMode="numeric" placeholder="例：3200"
+            value={amt} onChange={e => { setAmt(e.target.value); setErr(""); }}
+            onKeyDown={e => e.key === "Enter" && add()} />
+        </Field>
         <Field label="日付" htmlFor="date">
           <input id="date" className="input" type="date" value={date} onChange={e => { setDate(e.target.value); setErr(""); }} />
         </Field>
@@ -1582,11 +1587,7 @@ function App(){
           <select id="cat" className="input" value={cat} onChange={e => setCat(e.target.value)}>
             {CATS.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
-        </Field>
-        <Field label="金額（円）" htmlFor="amt" error={err}>
-          <input id="amt" className="input" type="text" inputMode="numeric" placeholder="例：3200"
-            value={amt} onChange={e => { setAmt(e.target.value); setErr(""); }}
-            onKeyDown={e => e.key === "Enter" && add()} />
+          <div className="cat-chips">{CATS.slice(0,6).map(c => <button key={c} type="button" className={"cat-chip"+(cat===c?" on":"")} onClick={() => setCat(c)}>{c}</button>)}</div>
         </Field>
         <Field label="メモ（任意）" htmlFor="memo">
           <input id="memo" className="input" type="text" placeholder="例：スーパーでの買い物" maxLength={60}
