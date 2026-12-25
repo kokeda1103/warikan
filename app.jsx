@@ -1854,8 +1854,11 @@ function App(){
 
       {page === "trip" && (() => {
         const cur = trips.find(t => t.id === selTrip) || trips[0];
-        const stops = cur ? (() => { try { return JSON.parse(cur.stopsJson || "[]"); } catch(e){ return []; } })() : [];
-        const saveStops = async (trip, next) => { await tripsCol().doc(trip.id).update({stopsJson: JSON.stringify(next), updatedAt: Date.now()}); };
+        const allStops = cur ? (() => { try { return JSON.parse(cur.stopsJson || "[]"); } catch(e){ return []; } })() : [];
+        const stops = allStops.filter(x=>x.status!=="candidate");
+        const candidates = allStops.filter(x=>x.status==="candidate");
+        const saveStops = async (trip, next) => { await tripsCol().doc(trip.id).update({stopsJson: JSON.stringify([...next, ...candidates]), updatedAt: Date.now()}); };
+        const saveAll = async (trip, next) => { await tripsCol().doc(trip.id).update({stopsJson: JSON.stringify(next), updatedAt: Date.now()}); };
         return (<>
           {tripError && <div className="err" role="alert">{tripError}</div>}
           <Card title="旅行ルート">
@@ -1887,9 +1890,9 @@ function App(){
                 {i>0 && (st.day||1)===(stops[i-1].day||1) && <div className="note" style={{textAlign:"center"}}>
                   ↓ <a href={"https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(stops[i-1].name)+"&destination="+encodeURIComponent(st.name)+"&travelmode=transit"} target="_blank" rel="noreferrer">Googleマップで移動時間を見る</a>
                 </div>}
-                <div className="mini" style={st.done?{opacity:.45}:{}}>
+                <div className="mini" >
                   <span>
-                    <input type="checkbox" checked={!!st.done} onChange={async e=>{const n=[...stops];n[i]={...n[i],done:e.target.checked};await saveStops(cur,n);}} />{" "}
+                    
                     {st.time ? st.time+" " : ""}{st.name}
                     {st.memo ? <div className="note">{st.memo}</div> : null}
                   </span>
@@ -1901,6 +1904,18 @@ function App(){
                 </div>
               </div>
             ))}
+            {candidates.length>0 && <div style={{margin:"12px 0"}}>
+              <div style={{fontWeight:700,marginBottom:6}}>候補</div>
+              {candidates.map((st,i)=>(
+                <div key={i} className="mini">
+                  <span>{st.name}{st.memo ? <div className="note">{st.memo}</div> : null}</span>
+                  <span>
+                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])}>計画に入れる</button>
+                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,...candidates.filter((_,j)=>j!==i)])}>削除</button>
+                  </span>
+                </div>
+              ))}
+            </div>}
             <Field label="場所" htmlFor="stopName">
               <input id="stopName" className="input" type="text" placeholder="例：グラバー園" maxLength={60} value={stopForm.name} onChange={e=>setStopForm({...stopForm,name:e.target.value})} />
             </Field>
@@ -1916,7 +1931,11 @@ function App(){
             <Button variant="primary" block disabled={!stopForm.name.trim()} onClick={async()=>{
               await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time,day:Math.max(1,parseInt(stopForm.day)||1),memo:stopForm.memo.trim(),done:false}]);
               setStopForm({name:"",time:"",day:stopForm.day,memo:""});
-            }}><Icon name="plus" />場所を追加</Button>
+            }}><Icon name="plus" />計画に追加</Button>
+            <Button variant="ghost" block disabled={!stopForm.name.trim()} onClick={async()=>{
+              await saveAll(cur,[...stops,...candidates,{name:stopForm.name.trim(),time:"",day:1,memo:stopForm.memo.trim(),status:"candidate"}]);
+              setStopForm({name:"",time:"",day:stopForm.day,memo:""});
+            }}>候補に追加</Button>
           </Card>)}
         </>);
       })()}
