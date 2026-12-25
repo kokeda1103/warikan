@@ -1415,7 +1415,7 @@ function App(){
         ) : (
           <>
             <div className="item-top">
-              <span className="item-icon" aria-hidden="true">{it.category.slice(0, 1)}</span>
+              <span className="item-icon" aria-hidden="true"><Icon name={CAT_ICON[it.category] || "ellipsis"} size={20} /></span>
               <div className="item-main">
                 <div className="item-title">{it.memo || it.category}</div>
                 <div className="item-meta">
