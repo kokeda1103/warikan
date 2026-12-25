@@ -1810,16 +1810,26 @@ function App(){
 
           <Card title="推移">
             {trend.length === 0 && <div className="muted">まだ記録がありません</div>}
-            {trend.map(t => {
-              const max = Math.max(1, ...trend.map(x => Math.max(x.ft, x.card)));
-              return (<div key={t.m} style={{marginBottom:12}}>
-                <div className="mini"><span>{t.m.replace("-", "年")}月</span>
-                <span>固定費 {yen(t.ft)}／共通カード {yen(t.card)}</span></div>
-                <div className="budget-bar"><div className="budget-fill" style={{width: Math.round(t.ft/max*100) + "%"}}></div></div>
-                <div className="budget-bar" style={{marginTop:4}}><div className="budget-fill" style={{width: Math.round(t.card/max*100) + "%", opacity:.45}}></div></div>
+            {trend.length > 0 && (() => {
+              const W=320,H=140,pad=24;
+              const max=Math.max(1,...trend.map(x=>Math.max(x.ft,x.card)));
+              const X=i=> trend.length===1 ? W/2 : pad + i*(W-pad*2)/(trend.length-1);
+              const Y=v=> H-18 - (v/max)*(H-36);
+              const line=k=> trend.map((t,i)=>`${X(i)},${Y(t[k])}`).join(" ");
+              return (<div>
+                <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",height:"auto"}}>
+                  <polyline points={line("ft")} fill="none" stroke="#059669" strokeWidth="2.5" />
+                  <polyline points={line("card")} fill="none" stroke="#059669" strokeWidth="2" opacity="0.4" />
+                  {trend.map((t,i)=>(<g key={t.m}>
+                    <circle cx={X(i)} cy={Y(t.ft)} r="3.5" fill="#059669" />
+                    <circle cx={X(i)} cy={Y(t.card)} r="3" fill="#059669" opacity="0.4" />
+                    <text x={X(i)} y={H-4} fontSize="10" textAnchor="middle" fill="currentColor">{t.m.slice(5)}月</text>
+                  </g>))}
+                </svg>
+                {trend.map(t=>(<div key={t.m} className="mini"><span>{t.m.replace("-","年")}月</span><span>固定費 {yen(t.ft)}／共通カード {yen(t.card)}</span></div>))}
+                <div className="note">濃い線が固定費、薄い線が共通カードです。</div>
               </div>);
-            })}
-            <div className="note">濃い棒が固定費、薄い棒が共通カードです。</div>
+            })()}
           </Card>
             </>);
           })()}
