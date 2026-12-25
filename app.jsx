@@ -1929,6 +1929,7 @@ function App(){
             <Field label="何日目" htmlFor="stopDay">
               <input id="stopDay" className="input" type="number" min="1" max="30" value={stopForm.day} onChange={e=>setStopForm({...stopForm,day:e.target.value})} />
             </Field>
+            <details><summary style={{cursor:"pointer",fontWeight:700,margin:"8px 0"}}>詳細（任意）</summary>
             <Field label="メモ（任意）" htmlFor="stopMemo">
               <input id="stopMemo" className="input" type="text" placeholder="予約番号・集合場所など" maxLength={100} value={stopForm.memo} onChange={e=>setStopForm({...stopForm,memo:e.target.value})} />
             </Field>
@@ -1963,6 +1964,7 @@ function App(){
             <Field label="参考URL（任意）" htmlFor="stopUrl">
               <input id="stopUrl" className="input" type="url" placeholder="https://…" value={stopForm.url} onChange={e=>setStopForm({...stopForm,url:e.target.value})} />
             </Field>
+            </details>
             <Button variant="primary" block disabled={!stopForm.name.trim()} onClick={async()=>{
               await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time,day:Math.max(1,parseInt(stopForm.day)||1),memo:stopForm.memo.trim(),transport:stopForm.tmode?("["+stopForm.tmode+"] "+(stopForm.tdep?stopForm.tdep+"発 ":"")+(stopForm.tfrom||"")+(stopForm.tto?"→"+stopForm.tto:"")):"",stay:stopForm.stay,url:stopForm.url.trim(),kind:stopForm.kind,status:"planned"}]);
               setStopForm({name:"",time:"",day:stopForm.day,memo:"",transport:"",stay:"",url:"",kind:stopForm.kind,tmode:"",tdep:"",tfrom:"",tto:""});
