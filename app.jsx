@@ -649,6 +649,7 @@ const settleCol = () => roomRef().collection("settlements");
 const metaDoc = name => roomRef().collection("meta").doc(name);
 const hhExpensesCol = () => roomRef().collection("householdExpenses");
 const hhFixedCol = () => roomRef().collection("householdFixed");
+const tripsCol = () => roomRef().collection("trips");
 
 // 変更履歴に残すスナップショット（idは含めない）
 function snapshotOf(it){
@@ -685,6 +686,11 @@ function App(){
   const [hhBudgetDraft, setHhBudgetDraft] = useState({});
   const [hhError, setHhError] = useState("");
   const [trendMode, setTrendMode] = useState("total");
+  const [trips, setTrips] = useState([]);
+  const [tripError, setTripError] = useState("");
+  const [tripForm, setTripForm] = useState({title:"", date: todayStr()});
+  const [stopForm, setStopForm] = useState({name:"", time:""});
+  const [selTrip, setSelTrip] = useState("");
   const [hhMonth, setHhMonth] = useState(monthStr());
   const [hhBusy, setHhBusy] = useState("");
   const [hhForm, setHhForm] = useState({date: todayStr(), category: HCATS[3], amount: "", payer: "card", memo: ""});
@@ -793,6 +799,10 @@ function App(){
       hhFixedCol().onSnapshot(snap => {
         setHhFixed(snap.docs.map(d => ({id: d.id, ...d.data()})));
       }, e => setHhError("固定費の同期に失敗しています（" + (e.code || "unknown") + "）。")),
+      tripsCol().onSnapshot(snap => {
+        setTrips(snap.docs.map(d => ({id: d.id, ...d.data()})).sort((a,b)=>(a.date||"").localeCompare(b.date||"")));
+        setTripError("");
+      }, e => setTripError("旅行の同期に失敗しています（" + (e.code || "unknown") + "）。")),
       metaDoc("householdBudget").onSnapshot(snap => {
         const d = snap.data() || {};
         const b = {}; HCATS.forEach(c => { if(typeof d[c] === "number") b[c] = d[c]; });
@@ -1471,10 +1481,11 @@ function App(){
       )}
 
       <div className="tabs" style={{marginBottom:16}}>
-        <Segment value={page} onChange={setPage}
+        <Segment value={page} onChange={setPage} columns={3}
           options={[
             {value:"warikan", label:"割り勘"},
-            {value:"household", label:"生活費"}
+            {value:"household", label:"生活費"},
+            {value:"trip", label:"旅行"}
           ]} />
       </div>
 
@@ -1840,6 +1851,64 @@ function App(){
           })()}
         </>
       )}
+
+      {page === "trip" && (() => {
+        const cur = trips.find(t => t.id === selTrip) || trips[0];
+        const stops = cur ? (() => { try { return JSON.parse(cur.stopsJson || "[]"); } catch(e){ return []; } })() : [];
+        const saveStops = async (trip, next) => { await tripsCol().doc(trip.id).update({stopsJson: JSON.stringify(next), updatedAt: Date.now()}); };
+        return (<>
+          {tripError && <div className="err" role="alert">{tripError}</div>}
+          <Card title="旅行ルート">
+            {trips.length === 0 && <div className="muted">まだ旅行がありません。下から追加してください。</div>}
+            {trips.map(t => (
+              <div key={t.id} className="mini">
+                <button className="btn ghost" style={cur && cur.id===t.id?{fontWeight:700}:{opacity:.7}} onClick={()=>setSelTrip(t.id)}>{t.date} {t.title}</button>
+                <button className="btn ghost" onClick={async()=>{ if(window.confirm("この旅行を削除しますか？")) await tripsCol().doc(t.id).delete(); }}>削除</button>
+              </div>
+            ))}
+            <Field label="旅行名" htmlFor="tripTitle">
+              <input id="tripTitle" className="input" type="text" placeholder="例：仙台旅行" maxLength={60} value={tripForm.title} onChange={e=>setTripForm({...tripForm,title:e.target.value})} />
+            </Field>
+            <Field label="日付" htmlFor="tripDate">
+              <input id="tripDate" className="input" type="date" value={tripForm.date} onChange={e=>setTripForm({...tripForm,date:e.target.value})} />
+            </Field>
+            <Button variant="primary" block disabled={!tripForm.title.trim()} onClick={async()=>{
+              const now=Date.now();
+              const ref=await tripsCol().add({title:tripForm.title.trim(),date:tripForm.date,stopsJson:"[]",createdAt:now,updatedAt:now});
+              setSelTrip(ref.id); setTripForm({title:"",date:todayStr()});
+            }}><Icon name="plus" />旅行を追加</Button>
+          </Card>
+          {cur && (
+          <Card title={cur.title + " のルート"}>
+            {stops.length===0 && <div className="muted">場所を下から追加してください。</div>}
+            {stops.map((st,i)=>(
+              <div key={i}>
+                {i>0 && <div className="note" style={{textAlign:"center"}}>
+                  ↓ <a href={"https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(stops[i-1].name)+"&destination="+encodeURIComponent(st.name)+"&travelmode=transit"} target="_blank" rel="noreferrer">Googleマップで移動時間を見る</a>
+                </div>}
+                <div className="mini">
+                  <span>{st.time ? st.time+" " : ""}{st.name}</span>
+                  <span>
+                    <button className="btn ghost" disabled={i===0} onClick={async()=>{const n=[...stops];[n[i-1],n[i]]=[n[i],n[i-1]];await saveStops(cur,n);}}>↑</button>
+                    <button className="btn ghost" disabled={i===stops.length-1} onClick={async()=>{const n=[...stops];[n[i+1],n[i]]=[n[i],n[i+1]];await saveStops(cur,n);}}>↓</button>
+                    <button className="btn ghost" onClick={async()=>await saveStops(cur,stops.filter((_,j)=>j!==i))}>削除</button>
+                  </span>
+                </div>
+              </div>
+            ))}
+            <Field label="場所" htmlFor="stopName">
+              <input id="stopName" className="input" type="text" placeholder="例：グラバー園" maxLength={60} value={stopForm.name} onChange={e=>setStopForm({...stopForm,name:e.target.value})} />
+            </Field>
+            <Field label="時刻（任意）" htmlFor="stopTime">
+              <input id="stopTime" className="input" type="time" value={stopForm.time} onChange={e=>setStopForm({...stopForm,time:e.target.value})} />
+            </Field>
+            <Button variant="primary" block disabled={!stopForm.name.trim()} onClick={async()=>{
+              await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time}]);
+              setStopForm({name:"",time:""});
+            }}><Icon name="plus" />場所を追加</Button>
+          </Card>)}
+        </>);
+      })()}
 
     </div>
   );
