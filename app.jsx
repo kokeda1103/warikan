@@ -689,7 +689,7 @@ function App(){
   const [trips, setTrips] = useState([]);
   const [tripError, setTripError] = useState("");
   const [tripForm, setTripForm] = useState({title:"", date: todayStr()});
-  const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:""});
+  const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:""});
   const [selTrip, setSelTrip] = useState("");
   const [hhMonth, setHhMonth] = useState(monthStr());
   const [hhBusy, setHhBusy] = useState("");
@@ -1894,7 +1894,7 @@ function App(){
                   <span>
                     
                     {st.time ? st.time+" " : ""}{st.name}
-                    {st.memo ? <div className="note">{st.memo}</div> : null}
+                    {st.transport ? <div className="note">交通: {st.transport}</div> : null}{st.memo ? <div className="note">{st.memo}</div> : null}
                   </span>
                   <span>
                     <button className="btn ghost" disabled={i===0} onClick={async()=>{const n=[...stops];[n[i-1],n[i]]=[n[i],n[i-1]];await saveStops(cur,n);}}>↑</button>
@@ -1931,13 +1931,16 @@ function App(){
             <Field label="メモ（任意）" htmlFor="stopMemo">
               <input id="stopMemo" className="input" type="text" placeholder="予約番号・集合場所など" maxLength={100} value={stopForm.memo} onChange={e=>setStopForm({...stopForm,memo:e.target.value})} />
             </Field>
+            <Field label="交通経路（任意）" htmlFor="stopTransport">
+              <input id="stopTransport" className="input" type="text" placeholder="例：10:05発 路面電車 長崎駅前→新地中華街" maxLength={120} value={stopForm.transport} onChange={e=>setStopForm({...stopForm,transport:e.target.value})} />
+            </Field>
             <Button variant="primary" block disabled={!stopForm.name.trim()} onClick={async()=>{
-              await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time,day:Math.max(1,parseInt(stopForm.day)||1),memo:stopForm.memo.trim(),done:false}]);
-              setStopForm({name:"",time:"",day:stopForm.day,memo:""});
+              await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time,day:Math.max(1,parseInt(stopForm.day)||1),memo:stopForm.memo.trim(),transport:stopForm.transport.trim(),status:"planned"}]);
+              setStopForm({name:"",time:"",day:stopForm.day,memo:"",transport:""});
             }}><Icon name="plus" />計画に追加</Button>
             <Button variant="ghost" block disabled={!stopForm.name.trim()} onClick={async()=>{
               await saveAll(cur,[...stops,...candidates,{name:stopForm.name.trim(),time:"",day:1,memo:stopForm.memo.trim(),status:"candidate"}]);
-              setStopForm({name:"",time:"",day:stopForm.day,memo:""});
+              setStopForm({name:"",time:"",day:stopForm.day,memo:"",transport:""});
             }}>候補に追加</Button>
           </Card>)}
         </>);
