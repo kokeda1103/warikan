@@ -689,7 +689,7 @@ function App(){
   const [trips, setTrips] = useState([]);
   const [tripError, setTripError] = useState("");
   const [tripForm, setTripForm] = useState({title:"", date: todayStr()});
-  const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:""});
+  const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:"", stay:"", url:""});
   const [selTrip, setSelTrip] = useState("");
   const [hhMonth, setHhMonth] = useState(monthStr());
   const [hhBusy, setHhBusy] = useState("");
@@ -1894,7 +1894,7 @@ function App(){
                   <span>
                     
                     {st.time ? st.time+" " : ""}{st.name}
-                    {st.transport ? <div className="note">交通: {st.transport}</div> : null}{st.memo ? <div className="note">{st.memo}</div> : null}
+                    {st.transport ? <div className="note">交通: {st.transport}</div> : null}{st.stay ? <div className="note">滞在: {st.stay}分</div> : null}{st.url ? <div className="note"><a href={st.url} target="_blank" rel="noreferrer">参考ページ</a></div> : null}{st.memo ? <div className="note">{st.memo}</div> : null}
                   </span>
                   <span>
                     <button className="btn ghost" disabled={i===0} onClick={async()=>{const n=[...stops];[n[i-1],n[i]]=[n[i],n[i-1]];await saveStops(cur,n);}}>↑</button>
@@ -1909,8 +1909,9 @@ function App(){
               <div style={{fontWeight:700,marginBottom:6}}>候補</div>
               {candidates.map((st,i)=>(
                 <div key={i} className="mini">
-                  <span>{st.name}{st.memo ? <div className="note">{st.memo}</div> : null}</span>
+                  <span>{st.name}{st.want ? " ♥"+st.want : ""}{st.memo ? <div className="note">{st.memo}</div> : null}</span>
                   <span>
+                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,...candidates.map((c,j)=>j===i?{...c,want:(c.want||0)+1}:c)])}>♥行きたい</button>
                     <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])}>計画に入れる</button>
                     <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,...candidates.filter((_,j)=>j!==i)])}>削除</button>
                   </span>
@@ -1934,9 +1935,15 @@ function App(){
             <Field label="交通経路（任意）" htmlFor="stopTransport">
               <input id="stopTransport" className="input" type="text" placeholder="例：10:05発 路面電車 長崎駅前→新地中華街" maxLength={120} value={stopForm.transport} onChange={e=>setStopForm({...stopForm,transport:e.target.value})} />
             </Field>
+            <Field label="滞在時間・分（任意）" htmlFor="stopStay">
+              <input id="stopStay" className="input" type="number" min="0" placeholder="例：60" value={stopForm.stay} onChange={e=>setStopForm({...stopForm,stay:e.target.value})} />
+            </Field>
+            <Field label="参考URL（任意）" htmlFor="stopUrl">
+              <input id="stopUrl" className="input" type="url" placeholder="https://…" value={stopForm.url} onChange={e=>setStopForm({...stopForm,url:e.target.value})} />
+            </Field>
             <Button variant="primary" block disabled={!stopForm.name.trim()} onClick={async()=>{
-              await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time,day:Math.max(1,parseInt(stopForm.day)||1),memo:stopForm.memo.trim(),transport:stopForm.transport.trim(),status:"planned"}]);
-              setStopForm({name:"",time:"",day:stopForm.day,memo:"",transport:""});
+              await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time,day:Math.max(1,parseInt(stopForm.day)||1),memo:stopForm.memo.trim(),transport:stopForm.transport.trim(),stay:stopForm.stay,url:stopForm.url.trim(),status:"planned"}]);
+              setStopForm({name:"",time:"",day:stopForm.day,memo:"",transport:"",stay:"",url:""});
             }}><Icon name="plus" />計画に追加</Button>
             <Button variant="ghost" block disabled={!stopForm.name.trim()} onClick={async()=>{
               await saveAll(cur,[...stops,...candidates,{name:stopForm.name.trim(),time:"",day:1,memo:stopForm.memo.trim(),status:"candidate"}]);
