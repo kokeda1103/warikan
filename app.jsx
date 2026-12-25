@@ -8,7 +8,7 @@ const {useState, useEffect, useMemo, useRef} = React;
 const {Icon, Button, Chip, Card, Segment, Field, Notice} = window.UI;
 
 const CATS = ["食費","外食費","日用品","交通費","宿泊費","娯楽費","買い物","その他"];
-const CAT_ICON = {"食費":"🍚","外食費":"🍽️","日用品":"🧴","交通費":"🚗","宿泊費":"🏨","娯楽費":"🎮","買い物":"🛍️","その他":"📦"};
+const CAT_ICON = {"食費":"utensils","外食費":"coffee","日用品":"basket","交通費":"train","宿泊費":"bed","娯楽費":"ticket","買い物":"bag","その他":"ellipsis"};
 // 生活費台帳（2ページ目）専用カテゴリ。割り勘のCATSとは別に持つ
 const HCATS = ["住居","光熱費","通信費","食費","日用品","交通費","医療費","娯楽費","その他"];
 // 生活費ページ仕様（2026-12-25確定）: 固定費中心・全て折半・共通カード別表示・毎月25日入力・推移保存・予算なし
@@ -1588,7 +1588,7 @@ function App(){
           <select id="cat" className="input" value={cat} onChange={e => setCat(e.target.value)}>
             {CATS.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
-          <div className="cat-chips">{CATS.map(c => <button key={c} type="button" className={"cat-chip"+(cat===c?" on":"")} onClick={() => setCat(c)}>{CAT_ICON[c]} {c}</button>)}</div>
+          <div className="cat-chips">{CATS.map(c => <button key={c} type="button" className={"cat-chip"+(cat===c?" on":"")} onClick={() => setCat(c)}><Icon name={CAT_ICON[c]} size={18} /> {c}</button>)}</div>
         </Field>
         <Field label="メモ（任意）" htmlFor="memo">
           <input id="memo" className="input" type="text" placeholder="例：スーパーでの買い物" maxLength={60}
