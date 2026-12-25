@@ -689,7 +689,7 @@ function App(){
   const [trips, setTrips] = useState([]);
   const [tripError, setTripError] = useState("");
   const [tripForm, setTripForm] = useState({title:"", date: todayStr()});
-  const [stopForm, setStopForm] = useState({name:"", time:""});
+  const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:""});
   const [selTrip, setSelTrip] = useState("");
   const [hhMonth, setHhMonth] = useState(monthStr());
   const [hhBusy, setHhBusy] = useState("");
@@ -1867,7 +1867,7 @@ function App(){
               </div>
             ))}
             <Field label="旅行名" htmlFor="tripTitle">
-              <input id="tripTitle" className="input" type="text" placeholder="例：仙台旅行" maxLength={60} value={tripForm.title} onChange={e=>setTripForm({...tripForm,title:e.target.value})} />
+              <input id="tripTitle" className="input" type="text" placeholder="例：週末旅行" maxLength={60} value={tripForm.title} onChange={e=>setTripForm({...tripForm,title:e.target.value})} />
             </Field>
             <Field label="日付" htmlFor="tripDate">
               <input id="tripDate" className="input" type="date" value={tripForm.date} onChange={e=>setTripForm({...tripForm,date:e.target.value})} />
@@ -1883,11 +1883,16 @@ function App(){
             {stops.length===0 && <div className="muted">場所を下から追加してください。</div>}
             {stops.map((st,i)=>(
               <div key={i}>
-                {i>0 && <div className="note" style={{textAlign:"center"}}>
+                {(i===0 || (st.day||1)!==(stops[i-1].day||1)) && <div style={{fontWeight:700,margin:"12px 0 6px"}}>{st.day||1}日目</div>}
+                {i>0 && (st.day||1)===(stops[i-1].day||1) && <div className="note" style={{textAlign:"center"}}>
                   ↓ <a href={"https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(stops[i-1].name)+"&destination="+encodeURIComponent(st.name)+"&travelmode=transit"} target="_blank" rel="noreferrer">Googleマップで移動時間を見る</a>
                 </div>}
-                <div className="mini">
-                  <span>{st.time ? st.time+" " : ""}{st.name}</span>
+                <div className="mini" style={st.done?{opacity:.45}:{}}>
+                  <span>
+                    <input type="checkbox" checked={!!st.done} onChange={async e=>{const n=[...stops];n[i]={...n[i],done:e.target.checked};await saveStops(cur,n);}} />{" "}
+                    {st.time ? st.time+" " : ""}{st.name}
+                    {st.memo ? <div className="note">{st.memo}</div> : null}
+                  </span>
                   <span>
                     <button className="btn ghost" disabled={i===0} onClick={async()=>{const n=[...stops];[n[i-1],n[i]]=[n[i],n[i-1]];await saveStops(cur,n);}}>↑</button>
                     <button className="btn ghost" disabled={i===stops.length-1} onClick={async()=>{const n=[...stops];[n[i+1],n[i]]=[n[i],n[i+1]];await saveStops(cur,n);}}>↓</button>
@@ -1902,9 +1907,15 @@ function App(){
             <Field label="時刻（任意）" htmlFor="stopTime">
               <input id="stopTime" className="input" type="time" value={stopForm.time} onChange={e=>setStopForm({...stopForm,time:e.target.value})} />
             </Field>
+            <Field label="何日目" htmlFor="stopDay">
+              <input id="stopDay" className="input" type="number" min="1" max="30" value={stopForm.day} onChange={e=>setStopForm({...stopForm,day:e.target.value})} />
+            </Field>
+            <Field label="メモ（任意）" htmlFor="stopMemo">
+              <input id="stopMemo" className="input" type="text" placeholder="予約番号・集合場所など" maxLength={100} value={stopForm.memo} onChange={e=>setStopForm({...stopForm,memo:e.target.value})} />
+            </Field>
             <Button variant="primary" block disabled={!stopForm.name.trim()} onClick={async()=>{
-              await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time}]);
-              setStopForm({name:"",time:""});
+              await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time,day:Math.max(1,parseInt(stopForm.day)||1),memo:stopForm.memo.trim(),done:false}]);
+              setStopForm({name:"",time:"",day:stopForm.day,memo:""});
             }}><Icon name="plus" />場所を追加</Button>
           </Card>)}
         </>);
