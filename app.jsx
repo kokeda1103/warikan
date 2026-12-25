@@ -689,7 +689,7 @@ function App(){
   const [trips, setTrips] = useState([]);
   const [tripError, setTripError] = useState("");
   const [tripForm, setTripForm] = useState({title:"", date: todayStr()});
-  const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:"", stay:"", url:""});
+  const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:"", stay:"", url:"", kind:"観光", tmode:"", tdep:"", tfrom:"", tto:""});
   const [selTrip, setSelTrip] = useState("");
   const [hhMonth, setHhMonth] = useState(monthStr());
   const [hhBusy, setHhBusy] = useState("");
@@ -1893,7 +1893,7 @@ function App(){
                 <div className="mini" >
                   <span>
                     
-                    {st.time ? st.time+" " : ""}{st.name}
+                    {st.time ? st.time+" " : ""}{st.kind ? "["+st.kind+"] " : ""}{st.name}
                     {st.transport ? <div className="note">交通: {st.transport}</div> : null}{st.stay ? <div className="note">滞在: {st.stay}分</div> : null}{st.url ? <div className="note"><a href={st.url} target="_blank" rel="noreferrer">参考ページ</a></div> : null}{st.memo ? <div className="note">{st.memo}</div> : null}
                   </span>
                   <span>
@@ -1932,18 +1932,40 @@ function App(){
             <Field label="メモ（任意）" htmlFor="stopMemo">
               <input id="stopMemo" className="input" type="text" placeholder="予約番号・集合場所など" maxLength={100} value={stopForm.memo} onChange={e=>setStopForm({...stopForm,memo:e.target.value})} />
             </Field>
-            <Field label="交通経路（任意）" htmlFor="stopTransport">
-              <input id="stopTransport" className="input" type="text" placeholder="例：10:05発 路面電車 長崎駅前→新地中華街" maxLength={120} value={stopForm.transport} onChange={e=>setStopForm({...stopForm,transport:e.target.value})} />
+            <Field label="種類" htmlFor="stopKind">
+              <select id="stopKind" className="input" value={stopForm.kind} onChange={e=>setStopForm({...stopForm,kind:e.target.value})}>
+                {["観光","食事","カフェ","買い物","宿泊","移動","体験・予約","休憩","その他"].map(k=><option key={k} value={k}>{k}</option>)}
+              </select>
             </Field>
+            <Field label="移動手段（任意）" htmlFor="stopTmode">
+              <select id="stopTmode" className="input" value={stopForm.tmode} onChange={e=>setStopForm({...stopForm,tmode:e.target.value})}>
+                <option value="">選ばない</option>
+                {["電車","バス","路面電車","徒歩","車","タクシー","飛行機","船"].map(k=><option key={k} value={k}>{k}</option>)}
+              </select>
+            </Field>
+            {stopForm.tmode && <>
+            <Field label="何時発" htmlFor="stopTdep">
+              <input id="stopTdep" className="input" type="time" value={stopForm.tdep} onChange={e=>setStopForm({...stopForm,tdep:e.target.value})} />
+            </Field>
+            <Field label="乗る場所" htmlFor="stopTfrom">
+              <input id="stopTfrom" className="input" type="text" placeholder="例：長崎駅前" maxLength={40} value={stopForm.tfrom} onChange={e=>setStopForm({...stopForm,tfrom:e.target.value})} />
+            </Field>
+            <Field label="降りる場所" htmlFor="stopTto">
+              <input id="stopTto" className="input" type="text" placeholder="例：新地中華街" maxLength={40} value={stopForm.tto} onChange={e=>setStopForm({...stopForm,tto:e.target.value})} />
+            </Field>
+            </>}
             <Field label="滞在時間・分（任意）" htmlFor="stopStay">
-              <input id="stopStay" className="input" type="number" min="0" placeholder="例：60" value={stopForm.stay} onChange={e=>setStopForm({...stopForm,stay:e.target.value})} />
+              <select id="stopStay" className="input" value={stopForm.stay} onChange={e=>setStopForm({...stopForm,stay:e.target.value})}>
+                <option value="">未定</option>
+                {[15,30,60,90,120,180].map(m=><option key={m} value={m}>{m}分</option>)}
+              </select>
             </Field>
             <Field label="参考URL（任意）" htmlFor="stopUrl">
               <input id="stopUrl" className="input" type="url" placeholder="https://…" value={stopForm.url} onChange={e=>setStopForm({...stopForm,url:e.target.value})} />
             </Field>
             <Button variant="primary" block disabled={!stopForm.name.trim()} onClick={async()=>{
-              await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time,day:Math.max(1,parseInt(stopForm.day)||1),memo:stopForm.memo.trim(),transport:stopForm.transport.trim(),stay:stopForm.stay,url:stopForm.url.trim(),status:"planned"}]);
-              setStopForm({name:"",time:"",day:stopForm.day,memo:"",transport:"",stay:"",url:""});
+              await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time,day:Math.max(1,parseInt(stopForm.day)||1),memo:stopForm.memo.trim(),transport:stopForm.tmode?("["+stopForm.tmode+"] "+(stopForm.tdep?stopForm.tdep+"発 ":"")+(stopForm.tfrom||"")+(stopForm.tto?"→"+stopForm.tto:"")):"",stay:stopForm.stay,url:stopForm.url.trim(),kind:stopForm.kind,status:"planned"}]);
+              setStopForm({name:"",time:"",day:stopForm.day,memo:"",transport:"",stay:"",url:"",kind:stopForm.kind,tmode:"",tdep:"",tfrom:"",tto:""});
             }}><Icon name="plus" />計画に追加</Button>
             <Button variant="ghost" block disabled={!stopForm.name.trim()} onClick={async()=>{
               await saveAll(cur,[...stops,...candidates,{name:stopForm.name.trim(),time:"",day:1,memo:stopForm.memo.trim(),status:"candidate"}]);
