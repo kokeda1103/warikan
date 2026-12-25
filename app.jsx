@@ -1909,9 +1909,9 @@ function App(){
               <div style={{fontWeight:700,marginBottom:6}}>候補</div>
               {candidates.map((st,i)=>(
                 <div key={i} className="mini">
-                  <span>{st.name}{st.want ? " ♥"+st.want : ""}{st.vote ? "（"+st.vote+"）" : ""}{st.memo ? <div className="note">{st.memo}</div> : null}{st.url ? <div className="note"><a href={st.url} target="_blank" rel="noreferrer">出典</a></div> : null}</span>
+                  <span>{st.name}{st.want ? " ♥"+st.want : ""}{st.votes ? "（"+Object.entries(st.votes).map(([k,v])=>(names[k]||k)+":"+v).join(" / ")+"）" : (st.vote ? "（"+st.vote+"）" : "")}{st.memo ? <div className="note">{st.memo}</div> : null}{st.url ? <div className="note"><a href={st.url} target="_blank" rel="noreferrer">出典</a></div> : null}</span>
                   <span>
-                    {["行きたい","どちらでも","保留","見送り"].map(v=><button key={v} className="btn ghost" style={st.vote===v?{fontWeight:700}:{}} onClick={async()=>await saveAll(cur,[...stops,...candidates.map((c,j)=>j===i?{...c,vote:v}:c)])}>{v}</button>)}
+                    {["行きたい","どちらでも","保留","見送り"].map(v=><button key={v} className="btn ghost" style={(st.votes&&st.votes[role])===v?{fontWeight:700}:{}} onClick={async()=>await saveAll(cur,[...stops,...candidates.map((c,j)=>j===i?{...c,votes:{...(c.votes||{}),[role]:v}}:c)])}>{v}</button>)}
                     <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])}>計画に入れる</button>
                     <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,...candidates.filter((_,j)=>j!==i)])}>削除</button>
                   </span>
@@ -1924,7 +1924,9 @@ function App(){
               <Field label="AIの結果JSONを貼り付け" htmlFor="aiJson">
                 <textarea id="aiJson" className="input" rows={4} placeholder='[{"name":"場所名","memo":"理由","url":"https://…"}]' value={aiText} onChange={e=>setAiText(e.target.value)} />
               </Field>
-              <Button variant="ghost" block disabled={!aiText.trim()} onClick={async()=>{try{const arr=JSON.parse(aiText); const list=(Array.isArray(arr)?arr:[]).filter(x=>x&&x.name).slice(0,8).map(x=>({name:String(x.name).slice(0,60),time:"",day:1,memo:String(x.memo||"").slice(0,100),url:String(x.url||""),status:"candidate"})); if(!list.length){setAiMsg("取り込める候補がありませんでした");return;} await saveAll(cur,[...stops,...candidates,...list]); setAiText(""); setAiMsg(list.length+"件を候補に入れました");}catch(e){setAiMsg("JSONの形が違うみたいです");}}}>候補に取り込む</Button>
+              <Button variant="ghost" block disabled={!aiText.trim()} onClick={async()=>{try{const arr=JSON.parse(aiText); const seen=new Set([...stops,...candidates].map(x=>x.name)); const raw=(Array.isArray(arr)?arr:[]).filter(x=>x&&x.name); const list=raw.filter(x=>!seen.has(String(x.name).slice(0,60))).slice(0,8).map(x=>({name:String(x.name).slice(0,60),time:"",day:1,memo:String(x.memo||"").slice(0,100),url:String(x.url||""),status:"candidate"})); if(!list.length){setAiMsg("追加できる候補がありませんでした（重複 "+(raw.length-list.length)+"件）");return;} await saveAll(cur,[...stops,...candidates,...list]); setAiText(""); setAiMsg("追加 "+list.length+"件・重複で除外 "+(raw.length-list.length)+"件");}catch(e){setAiMsg("JSONの形が違うみたいです");}}}>候補に取り込む</Button>
+              <Button variant="ghost" block onClick={async()=>{const sel=candidates.filter(c=>c.votes&&Object.values(c.votes).some(v=>v==="行きたい"||v==="どちらでも")); const t="次の候補で旅行コースを2案（希望優先／ゆったり）作ってください。候補: "+sel.map(c=>c.name).join("、")+"。結果はJSON配列のみで、各要素は {\"name\":\"場所名\",\"day\":1,\"time\":\"午前\"} の形にしてください。"; try{await navigator.clipboard.writeText(t); setAiMsg("コース依頼文をコピーしました（候補"+sel.length+"件）");}catch(e){setAiMsg(t);}}}>Claudeへのコース依頼文をコピー</Button>
+              <Button variant="ghost" block disabled={!aiText.trim()} onClick={async()=>{try{const arr=JSON.parse(aiText); const list=(Array.isArray(arr)?arr:[]).filter(x=>x&&x.name).map(x=>({name:String(x.name).slice(0,60),time:String(x.time||""),day:Number(x.day)||1,memo:String(x.memo||""),status:"planned"})); if(!list.length){setAiMsg("取り込めるコースがありませんでした");return;} await saveAll(cur,[...list,...candidates.filter(c=>!list.some(l=>l.name===c.name))]); setAiText(""); setAiMsg("コース"+list.length+"件を計画に入れました");}catch(e){setAiMsg("JSONの形が違うみたいです");}}}>コースJSONを計画に取り込む</Button>
               {aiMsg && <div className="note">{aiMsg}</div>}
             </details>
             <Field label="場所" htmlFor="stopName">
