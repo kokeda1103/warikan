@@ -1920,6 +1920,7 @@ function App(){
             </div>}
             <details style={{margin:"12px 0"}}><summary style={{cursor:"pointer",fontWeight:700}}>AIにおすすめを聞く</summary>
               <div className="note">MuseにInstagram中心で候補8件を調べてもらう依頼文をコピーして、結果のJSONを貼り付けると候補に入ります。</div>
+              <Button variant="primary" block onClick={async()=>{try{await roomRef().collection("meta").doc("aiSignal").set({pending:true,requestId:Date.now().toString(36)+Math.random().toString(36).slice(2,8),at:Date.now()}); setAiMsg("Museに依頼しました。数分お待ちください");}catch(e){setAiMsg("依頼に失敗しました");}}}>AIに頼む（自動）</Button>
               <Button variant="ghost" block onClick={async()=>{const t="旅行「"+cur.title+"」（"+cur.date+"）のおすすめ場所を、Instagramで人気のものを中心に8件まで調べてください。実在と営業状況も確認し、混雑や注意点も付けてください。結果はJSON配列のみで、各要素は {\"name\":\"場所名\",\"memo\":\"おすすめ理由・注意点\",\"url\":\"出典URL\"} の形にしてください。"; try{await navigator.clipboard.writeText(t); setAiMsg("依頼文をコピーしました");}catch(e){setAiMsg(t);}}}>Museへの依頼文をコピー</Button>
               <Field label="AIの結果JSONを貼り付け" htmlFor="aiJson">
                 <textarea id="aiJson" className="input" rows={4} placeholder='[{"name":"場所名","memo":"理由","url":"https://…"}]' value={aiText} onChange={e=>setAiText(e.target.value)} />
