@@ -1899,6 +1899,7 @@ function App(){
                   <span>
                     <button className="btn ghost" disabled={i===0} onClick={async()=>{const n=[...stops];[n[i-1],n[i]]=[n[i],n[i-1]];await saveStops(cur,n);}}>↑</button>
                     <button className="btn ghost" disabled={i===stops.length-1} onClick={async()=>{const n=[...stops];[n[i+1],n[i]]=[n[i],n[i+1]];await saveStops(cur,n);}}>↓</button>
+                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops.filter((_,j)=>j!==i),...candidates,{...st,status:"candidate"}])}>候補に戻す</button>
                     <button className="btn ghost" onClick={async()=>await saveStops(cur,stops.filter((_,j)=>j!==i))}>削除</button>
                   </span>
                 </div>
@@ -1920,7 +1921,9 @@ function App(){
               <input id="stopName" className="input" type="text" placeholder="例：グラバー園" maxLength={60} value={stopForm.name} onChange={e=>setStopForm({...stopForm,name:e.target.value})} />
             </Field>
             <Field label="時刻（任意）" htmlFor="stopTime">
-              <input id="stopTime" className="input" type="time" value={stopForm.time} onChange={e=>setStopForm({...stopForm,time:e.target.value})} />
+              <select id="stopTime" className="input" value={stopForm.time} onChange={e=>setStopForm({...stopForm,time:e.target.value})}>
+                <option value="">時刻未定</option><option value="午前">午前</option><option value="昼">昼</option><option value="午後">午後</option><option value="夜">夜</option>
+              </select>
             </Field>
             <Field label="何日目" htmlFor="stopDay">
               <input id="stopDay" className="input" type="number" min="1" max="30" value={stopForm.day} onChange={e=>setStopForm({...stopForm,day:e.target.value})} />
