@@ -1810,12 +1810,16 @@ function App(){
 
           <Card title="推移">
             {trend.length === 0 && <div className="muted">まだ記録がありません</div>}
-            {trend.map(t => (
-              <div key={t.m} className="mini">
-                <span>{t.m.replace("-", "年")}月</span>
-                <span>固定費 {yen(t.ft)}／共通カード {yen(t.card)}</span>
-              </div>
-            ))}
+            {trend.map(t => {
+              const max = Math.max(1, ...trend.map(x => Math.max(x.ft, x.card)));
+              return (<div key={t.m} style={{marginBottom:12}}>
+                <div className="mini"><span>{t.m.replace("-", "年")}月</span>
+                <span>固定費 {yen(t.ft)}／共通カード {yen(t.card)}</span></div>
+                <div className="budget-bar"><div className="budget-fill" style={{width: Math.round(t.ft/max*100) + "%"}}></div></div>
+                <div className="budget-bar" style={{marginTop:4}}><div className="budget-fill" style={{width: Math.round(t.card/max*100) + "%", opacity:.45}}></div></div>
+              </div>);
+            })}
+            <div className="note">濃い棒が固定費、薄い棒が共通カードです。</div>
           </Card>
             </>);
           })()}
