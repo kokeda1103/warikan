@@ -661,6 +661,27 @@ function snapshotOf(it){
   };
 }
 
+
+const isIg=(u)=>typeof u==="string"&&/instagram\.com/i.test(u);
+const candCard={background:"var(--card)",border:"1px solid var(--line)",borderRadius:"var(--radius-card)",overflow:"hidden",marginBottom:12};
+const btnMain={height:"var(--control-h)",padding:"0 16px",borderRadius:"var(--radius-control)",background:"var(--primary)",color:"var(--primary-text)",border:"none",fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"};
+const btnSub={height:"var(--control-h)",padding:"0 16px",borderRadius:"var(--radius-control)",background:"transparent",color:"var(--sub)",border:"1px solid var(--line)",cursor:"pointer",whiteSpace:"nowrap"};
+function CandidateCard({st,embedOn,onSelect,onDelete}){
+  const [open,setOpen]=React.useState(false);
+  const showEmbed=isIg(st.url)&&(embedOn||open);
+  const ref=React.useRef(null);
+  React.useEffect(()=>{ if(!showEmbed) return; const run=()=>{if(window.instgrm&&ref.current)window.instgrm.Embeds.process(ref.current);}; if(window.instgrm){run();return;} let sc=document.querySelector('script[src="https://www.instagram.com/embed.js"]'); if(!sc){sc=document.createElement("script");sc.src="https://www.instagram.com/embed.js";sc.async=true;document.body.appendChild(sc);} sc.addEventListener("load",run); return()=>sc.removeEventListener("load",run); },[showEmbed,st.url]);
+  return (<div style={candCard}>
+    <div style={{aspectRatio:"16/9",display:"flex",alignItems:"center",justifyContent:"center",background:"var(--line)",color:"var(--sub)",fontSize:32}}>{st.name.slice(0,1)}</div>
+    <div style={{padding:12}}>
+      <div style={{fontWeight:600}}>{st.name}{st.src?"（"+st.src+"）":""}</div>
+      {st.memo?<div style={{color:"var(--sub)",fontSize:13,marginTop:4}}>{st.memo}</div>:null}
+      {st.url?<a href={st.url} target="_blank" rel="noopener noreferrer" style={{color:"var(--sub)",fontSize:12}}>投稿を開く</a>:null}
+      {isIg(st.url)&&(showEmbed?<div ref={ref} style={{marginTop:8}}><blockquote className="instagram-media" data-instgrm-permalink={st.url} data-instgrm-version="14" style={{margin:0,maxWidth:"100%"}}/></div>:<button onClick={()=>setOpen(true)} style={{...btnSub,marginTop:8,width:"100%"}}>投稿を表示</button>)}
+      <div style={{display:"flex",gap:8,marginTop:12}}><button onClick={onSelect} style={{...btnMain,flex:1}}>これを選ぶ</button><button onClick={onDelete} style={btnSub}>削除</button></div>
+    </div></div>);
+}
+
 function App(){
   const [authUser, setAuthUser] = useState(undefined);
   const role = authUser ? (ROLE_BY_UID[authUser.uid] || null) : null;
@@ -1905,19 +1926,7 @@ function App(){
                 </div>
               </div>
             ))}
-            {candidates.length>0 && <div style={{margin:"12px 0"}}>
-              <div style={{fontWeight:700,marginBottom:6}}>候補を選ぶ</div>
-              {candidates.map((st,i)=>({st,i})).sort((a,b)=>(((b.st.votes&&Object.values(b.st.votes).includes('見送り'))?-2:(b.st.votes&&Object.keys(b.st.votes).length?1:0))-((a.st.votes&&Object.values(a.st.votes).includes('見送り'))?-2:(a.st.votes&&Object.keys(a.st.votes).length?1:0)))).map(({st,i})=>(
-                <div key={i} className="mini">
-                  <span>{st.name}{st.src?"（"+st.src+"）":""}{st.want ? " ♥"+st.want : ""}{st.memo ? <div className="note">{st.memo}</div> : null}{st.url ? <div className="note"><a href={st.url} target="_blank" rel="noreferrer">出典</a></div> : null}</span>
-                  <span>
-                    
-                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])}>これを選ぶ</button>
-                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,...candidates.filter((_,j)=>j!==i)])}>削除</button>
-                  </span>
-                </div>
-              ))}
-            </div>}
+            {candidates.length>0 && <div><div style={{fontWeight:700,marginBottom:6}}>候補を選ぶ</div>{(()=>{const embedIdx=candidates.map((c,i)=>isIg(c.url)?i:-1).filter(i=>i>=0).slice(0,3); return candidates.map((st,i)=>(<CandidateCard key={i} st={st} embedOn={embedIdx.includes(i)} onSelect={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])} onDelete={async()=>await saveAll(cur,[...stops,...candidates.filter((_,j)=>j!==i)])}/>));})()}</div>}
             <details style={{margin:"12px 0"}}><summary style={{cursor:"pointer",fontWeight:700}}>AIにおすすめを聞く</summary>
               <Button variant="ghost" block disabled={aiBusy} onClick={async()=>{setAiBusy(true); setTimeout(()=>setAiBusy(false),60000); try{await roomRef().collection("meta").doc("aiSignal").set({pending:true,requestId:Date.now().toString(36)+Math.random().toString(36).slice(2,8),at:Date.now(),tripId:cur.id,title:cur.title,date:cur.date,kind:"course"}); setAiMsg("コース作成を依頼しました。数分お待ちください");}catch(e){setAiMsg("依頼に失敗しました");}}}>AIにコースを作ってもらう（自動）</Button>
               <div className="note">MuseにInstagram中心で候補8件を調べてもらう依頼文をコピーして、結果のJSONを貼り付けると候補に入ります。</div>
