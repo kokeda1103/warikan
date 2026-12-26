@@ -1906,15 +1906,13 @@ function App(){
               </div>
             ))}
             {candidates.length>0 && <div style={{margin:"12px 0"}}>
-              <div style={{fontWeight:700,marginBottom:6}}>候補</div>
-              <div className="note">あと {candidates.filter(c=>!(c.votes&&c.votes[role])).length} 件決める（{candidates.length-candidates.filter(c=>!(c.votes&&c.votes[role])).length}/{candidates.length} 済み）</div>
-              {(()=>{const ok=candidates.filter(c=>c.votes&&Object.values(c.votes).includes("行きたい")&&!Object.values(c.votes).includes("見送り")); return ok.length?<Button variant="ghost" block onClick={async()=>await saveAll(cur,[...stops,...ok.map(c=>({...c,status:"planned"})),...candidates.filter(c=>!ok.includes(c))])}>確定{ok.length}件をまとめて計画に入れる</Button>:null;})()}
+              <div style={{fontWeight:700,marginBottom:6}}>候補を選ぶ</div>
               {candidates.map((st,i)=>({st,i})).sort((a,b)=>(((b.st.votes&&Object.values(b.st.votes).includes('見送り'))?-2:(b.st.votes&&Object.keys(b.st.votes).length?1:0))-((a.st.votes&&Object.values(a.st.votes).includes('見送り'))?-2:(a.st.votes&&Object.keys(a.st.votes).length?1:0)))).map(({st,i})=>(
                 <div key={i} className="mini">
                   <span>{st.name}{st.src?"（"+st.src+"）":""}{st.want ? " ♥"+st.want : ""}{st.votes ? "（"+Object.entries(st.votes).map(([k,v])=>(names[k]||k)+":"+v).join(" / ")+"）" : (st.vote ? "（"+st.vote+"）" : "")}{st.memo ? <div className="note">{st.memo}</div> : null}{st.url ? <div className="note"><a href={st.url} target="_blank" rel="noreferrer">出典</a></div> : null}</span>
                   <span>
-                    {["行きたい","どちらでも","保留","見送り"].map(v=><button key={v} className="btn ghost" style={(st.votes&&st.votes[role])===v?{fontWeight:700}:{}} onClick={async()=>await saveAll(cur,[...stops,...candidates.map((c,j)=>j===i?{...c,votes:{...(c.votes||{}),[role]:v}}:c)])}>{v}</button>)}
-                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])}>計画に入れる</button>
+                    
+                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])}>これを選ぶ</button>
                     <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops,...candidates.filter((_,j)=>j!==i)])}>削除</button>
                   </span>
                 </div>
