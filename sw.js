@@ -1,4 +1,4 @@
-const CACHE = "warikan-cloud-v37";
+const CACHE = "warikan-cloud-v38";
 const FILES = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./tokens.css", "./ui.jsx", "./app.jsx"];
 
 // キャッシュしてよい外部配信元（ライブラリのみ）
