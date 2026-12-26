@@ -672,7 +672,7 @@ function CandidateCard({st,embedOn,onSelect,onDelete}){
   const ref=React.useRef(null);
   React.useEffect(()=>{ if(!showEmbed) return; const run=()=>{if(window.instgrm&&ref.current)window.instgrm.Embeds.process(ref.current);}; if(window.instgrm){run();return;} let sc=document.querySelector('script[src="https://www.instagram.com/embed.js"]'); if(!sc){sc=document.createElement("script");sc.src="https://www.instagram.com/embed.js";sc.async=true;document.body.appendChild(sc);} sc.addEventListener("load",run); return()=>sc.removeEventListener("load",run); },[showEmbed,st.url]);
   return (<div style={candCard}>
-    <a href={st.url||"#"} target="_blank" rel="noopener noreferrer" style={{display:"block",textDecoration:"none",color:"inherit"}}><div style={{aspectRatio:"16/9",display:"flex",alignItems:"center",justifyContent:"center",background:"var(--line)",color:"var(--sub)",fontSize:32}}>{st.name.slice(0,1)} ↗</div></a>
+    <a href={st.url||"#"} target="_blank" rel="noopener noreferrer" style={{display:"block",textDecoration:"none",color:"inherit"}}><div style={{aspectRatio:"4/3",display:"flex",alignItems:"center",justifyContent:"center",background:"var(--line)",color:"var(--sub)",fontSize:32}}>{st.name.slice(0,1)} ↗</div></a>
     <div style={{padding:12}}>
       <div style={{fontWeight:600}}>{st.name}{st.src?"（"+st.src+"）":""}</div>
       {st.memo?<div style={{color:"var(--sub)",fontSize:13,marginTop:4}}>{st.memo}</div>:null}
