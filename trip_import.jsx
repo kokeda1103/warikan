@@ -101,7 +101,7 @@ function tiValidate(text, ctx) {
   return errors.length ? { ok: false, errors } : { ok: true, items };
 }
 
-function TripImportPanel({ db, roomRef, tripsCol, cur }) {
+function TripImportPanel({ db, roomRef, tripsCol, cur , onCountChange}) {
   const { Card, Field, Button, Icon } = window.UI;
   const pendingCol = () => roomRef().collection("tripPending");
   const tripId = cur ? cur.id : null;
@@ -111,6 +111,7 @@ function TripImportPanel({ db, roomRef, tripsCol, cur }) {
   const [msg, setMsg] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [pending, setPending] = React.useState([]);
+  React.useEffect(()=>{ if(onCountChange) onCountChange(pending.length); },[pending.length]);
 
   React.useEffect(() => {
     if (!tripId) { setPending([]); return; }

@@ -710,7 +710,7 @@ function App(){
   const [trips, setTrips] = useState([]);
   const [tripError, setTripError] = useState("");
   const [tripForm, setTripForm] = useState({title:"", date: todayStr()});
-  const [aiMsg, setAiMsg] = useState(""); const [aiBusy, setAiBusy] = useState(false); const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:"", stay:"", url:"", kind:"観光", tmode:"", tdep:"", tfrom:"", tto:""});
+  const [aiMsg, setAiMsg] = useState(""); const [aiBusy, setAiBusy] = useState(false); const [pendingCount, setPendingCount] = useState(0); const [aiReq, setAiReq] = useState(null); const [aiTick, setAiTick] = useState(0); useEffect(()=>{ if(!aiReq) return; const t=setInterval(()=>setAiTick(v=>v+1),15000); return ()=>clearInterval(t); },[aiReq]); const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:"", stay:"", url:"", kind:"観光", tmode:"", tdep:"", tfrom:"", tto:""});
   const [selTrip, setSelTrip] = useState(""); const [tripView, setTripView] = useState("list"); const [showNewTrip, setShowNewTrip] = useState(false); const [tripMenuOpen, setTripMenuOpen] = useState(false);
   const [hhMonth, setHhMonth] = useState(monthStr());
   const [hhBusy, setHhBusy] = useState("");
@@ -1900,10 +1900,10 @@ function App(){
           <Card title={cur.title + " のルート"}>
             <div className="note">{candidates.length===0 && stops.length===0 ? "まず、行きたい場所を集めましょう。" : stops.length>=2 ? "行く場所が決まったら、コースを作成できます。" : "候補から、二人で行きたい場所を選びましょう。"}</div>
             <div style={{fontWeight:700,margin:"12px 0 6px",display:"flex",alignItems:"center",gap:6}}><span style={{opacity:.6}}>①</span><Icon name="bookmark" size={18}/>行きたい場所</div>
-            <TripImportPanel db={db} roomRef={roomRef} tripsCol={tripsCol} cur={cur} />
+            <TripImportPanel db={db} roomRef={roomRef} tripsCol={tripsCol} cur={cur} onCountChange={setPendingCount} />
             {candidates.length>0 && <div><div style={{fontWeight:700,marginBottom:6}}>候補</div>{(()=>{const embedIdx=candidates.map((c,i)=>isIg(c.url)?i:-1).filter(i=>i>=0).slice(0,3); return candidates.map((st,i)=>(<CandidateCard key={i} st={st} embedOn={embedIdx.includes(i)} onSelect={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])} onDelete={async()=>await saveAll(cur,[...stops,...candidates.filter((_,j)=>j!==i)])}/>));})()}</div>}
-              <Button variant="primary" block disabled={aiBusy} onClick={async()=>{setAiBusy(true); setTimeout(()=>setAiBusy(false),60000); try{await roomRef().collection("meta").doc("aiSignal").set({pending:true,requestId:Date.now().toString(36)+Math.random().toString(36).slice(2,8),at:Date.now(),tripId:cur.id,title:cur.title,date:cur.date,kind:"candidates"}); setAiMsg("おすすめ候補を探しています。数分お待ちください");}catch(e){setAiMsg("依頼に失敗しました");}}}>{aiBusy?"依頼中…数分お待ちください":"おすすめ候補を探す"}</Button>
-              {aiMsg && <div className="note">{aiMsg}</div>}
+              <Button variant="primary" block disabled={aiBusy} onClick={async()=>{setAiBusy(true); setAiReq({kind:"candidates",baseCount:pendingCount,at:Date.now()}); setTimeout(()=>setAiBusy(false),60000); try{await roomRef().collection("meta").doc("aiSignal").set({pending:true,requestId:Date.now().toString(36)+Math.random().toString(36).slice(2,8),at:Date.now(),tripId:cur.id,title:cur.title,date:cur.date,kind:"candidates"}); setAiMsg("探しています。このままほかの画面に移っても大丈夫です。");}catch(e){setAiMsg("依頼に失敗しました");}}}>{aiBusy||(aiReq&&aiReq.kind==="candidates"&&pendingCount<=aiReq.baseCount&&Date.now()-aiReq.at<300000)?"探しています…":"おすすめ候補を探す"}</Button>
+              {aiMsg && <div className="note">{aiMsg}</div>}{aiReq&&aiReq.kind==="candidates"&&pendingCount>aiReq.baseCount&&<div className="note">新しい候補が{pendingCount-aiReq.baseCount}件届きました</div>}{aiReq&&aiReq.kind==="candidates"&&pendingCount<=aiReq.baseCount&&Date.now()-aiReq.at>=300000&&<div className="note">まだ届いていません。もう一度押せます。</div>}
             <details style={{margin:"12px 0"}}><summary style={{cursor:"pointer",fontWeight:700}}><Icon name="plus" />場所を追加</summary>
             <Field label="場所" htmlFor="stopName">
               <input id="stopName" className="input" type="text" placeholder="例：グラバー園" maxLength={60} value={stopForm.name} onChange={e=>setStopForm({...stopForm,name:e.target.value})} />
