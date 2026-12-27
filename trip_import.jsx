@@ -73,7 +73,7 @@ function tiValidate(text, ctx) {
   if (arr.length < 1 || arr.length > TI_MAX)
     return { ok: false, errors: ["1回は1〜" + TI_MAX + "件まで（今回" + arr.length + "件）"] };
   if (ctx.pendingCount + arr.length > TI_MAX)
-    return { ok: false, errors: ["保留は合計" + TI_MAX + "件まで（現在" + ctx.pendingCount + "件）"] };
+    return { ok: false, errors: ["新候補は合計" + TI_MAX + "件まで（現在" + ctx.pendingCount + "件）"] };
 
   const errors = [], items = [];
   const names = new Set(ctx.names), urls = new Set(ctx.urls);
@@ -102,7 +102,7 @@ function tiValidate(text, ctx) {
 }
 
 function TripImportPanel({ db, roomRef, tripsCol, cur }) {
-  const { Card, Field, Button } = window.UI;
+  const { Card, Field, Button, Icon } = window.UI;
   const pendingCol = () => roomRef().collection("tripPending");
   const tripId = cur ? cur.id : null;
 
@@ -120,7 +120,7 @@ function TripImportPanel({ db, roomRef, tripsCol, cur }) {
           .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
         setPending(list);
       },
-      err => setErrors(["保留一覧を読めませんでした（" + (err.code || "error") + "）"])
+      err => setErrors(["新候補を読めませんでした（" + (err.code || "error") + "）"])
     );
     return unsub;
   }, [tripId]);
@@ -157,7 +157,7 @@ function TripImportPanel({ db, roomRef, tripsCol, cur }) {
       await batch.commit();
       setErrors([]);
       setText("");
-      setMsg(r.items.length + "件を保留に入れました（まだ旅行には入っていません）");
+      setMsg(r.items.length + "件を新候補に入れました（まだ旅行には入っていません）");
     } catch (e) {
       setErrors(["保存に失敗しました（" + (e.code || e.message || "error") + "）"]);
     } finally {
@@ -182,7 +182,7 @@ function TripImportPanel({ db, roomRef, tripsCol, cur }) {
       }
       const keys = tiExistingKeys(stops, []);
       if (keys.names.has(tiNameKey(p.name)) || keys.urls.has(p.url)) {
-        setErrors(["「" + p.name + "」は既に旅行に同じ候補があります。保留の「削除」で消してください"]);
+        setErrors(["「" + p.name + "」は既に旅行に同じ候補があります。新候補の「削除」で消してください"]);
         return;
       }
       const next = [...stops, tiToStop(p, "planned")];
@@ -214,21 +214,22 @@ function TripImportPanel({ db, roomRef, tripsCol, cur }) {
   };
 
   return (
-    <Card title="AIのおすすめ候補（保留）">
+    <div>
+      <div style={{fontWeight:700,margin:"6px 0",display:"flex",alignItems:"center",gap:6}}><Icon name="bell" size={16}/>新候補</div>
       <details>
         <summary style={{fontSize:12,opacity:0.7,cursor:"pointer"}}>取り込み（Muse用）</summary>
-      <div className="note">Museなどで作ったJSONを貼ってください。確認後に保留へ入り、二人が「これを選ぶ」と旅行に入ります。</div>
+      <div className="note">Museなどで作ったJSONを貼ってください。確認後に新候補へ入り、二人が「これを選ぶ」と旅行に入ります。</div>
       <Field label="取り込みJSON" htmlFor="tripImportJson">
         <textarea id="tripImportJson" className="input" rows={5}
           placeholder='[{"name":"...","memo":"...","url":"https://www.instagram.com/p/...","kind":"観光"}]'
           value={text} onChange={e => setText(e.target.value)} />
       </Field>
-      <Button variant="primary" block disabled={busy || !text.trim()} onClick={onImport}>検証して保留に入れる</Button>
+      <Button variant="primary" block disabled={busy || !text.trim()} onClick={onImport}>検証して新候補に入れる</Button>
       {errors.map((e, i) => <div key={i} className="err" role="alert">{e}</div>)}
       {msg && <div className="note">{msg}</div>}
       </details>
-      <div style={{fontWeight:700,margin:"12px 0 6px"}}>保留（この旅行）</div>
-      {pending.length === 0 && <div className="muted">保留はありません</div>}
+      
+      {pending.length === 0 && <div className="muted">新しく届いた候補はありません</div>}
       {pending.map(p => (
         <div key={p.id} className="mini">
           <span>
@@ -241,6 +242,6 @@ function TripImportPanel({ db, roomRef, tripsCol, cur }) {
           </span>
         </div>
       ))}
-    </Card>
+    </div>
   );
 }

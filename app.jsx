@@ -1904,35 +1904,13 @@ function App(){
           </Card>
           {cur && (
           <Card title={cur.title + " のルート"}>
-            {stops.length===0 && <div className="muted">場所を下から追加してください。</div>}
-            {stops.map((st,i)=>(
-              <div key={i}>
-                {(i===0 || (st.day||1)!==(stops[i-1].day||1)) && <div style={{fontWeight:700,margin:"12px 0 6px"}}>{st.day||1}日目</div>}
-                {i>0 && (st.day||1)===(stops[i-1].day||1) && <div className="note" style={{textAlign:"center"}}>
-                  ↓ <a href={"https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(stops[i-1].name)+"&destination="+encodeURIComponent(st.name)+"&travelmode=transit"} target="_blank" rel="noreferrer">Googleマップで移動時間を見る</a>
-                </div>}
-                <div className="mini" >
-                  <span>
-                    
-                    {st.time ? st.time+" " : ""}{st.kind ? "["+st.kind+"] " : ""}{st.name}
-                    {st.transport ? <div className="note">交通: {st.transport}</div> : null}{st.stay ? <div className="note">滞在: {st.stay}分</div> : null}{st.url ? <div className="note"><a href={st.url} target="_blank" rel="noreferrer">参考ページ</a></div> : null}{st.memo ? <div className="note">{st.memo}</div> : null}
-                  </span>
-                  <span>
-                    <button className="btn ghost" disabled={i===0} onClick={async()=>{const n=[...stops];[n[i-1],n[i]]=[n[i],n[i-1]];await saveStops(cur,n);}}>↑</button>
-                    <button className="btn ghost" disabled={i===stops.length-1} onClick={async()=>{const n=[...stops];[n[i+1],n[i]]=[n[i],n[i+1]];await saveStops(cur,n);}}>↓</button>
-                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops.filter((_,j)=>j!==i),...candidates,{...st,status:"candidate"}])}>候補に戻す</button>
-                    <button className="btn ghost" onClick={async()=>await saveStops(cur,stops.filter((_,j)=>j!==i))}>削除</button>
-                  </span>
-                </div>
-              </div>
-            ))}
-            {candidates.length>0 && <div><div style={{fontWeight:700,marginBottom:6}}>候補を選ぶ</div>{(()=>{const embedIdx=candidates.map((c,i)=>isIg(c.url)?i:-1).filter(i=>i>=0).slice(0,3); return candidates.map((st,i)=>(<CandidateCard key={i} st={st} embedOn={embedIdx.includes(i)} onSelect={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])} onDelete={async()=>await saveAll(cur,[...stops,...candidates.filter((_,j)=>j!==i)])}/>));})()}</div>}
-            <details style={{margin:"12px 0"}}><summary style={{cursor:"pointer",fontWeight:700}}>AIにおすすめを聞く</summary>
-              <Button variant="primary" block disabled={aiBusy} onClick={async()=>{setAiBusy(true); setTimeout(()=>setAiBusy(false),60000); try{await roomRef().collection("meta").doc("aiSignal").set({pending:true,requestId:Date.now().toString(36)+Math.random().toString(36).slice(2,8),at:Date.now(),tripId:cur.id,title:cur.title,date:cur.date,kind:"candidates"}); setAiMsg("おすすめ候補を依頼しました。数分お待ちください");}catch(e){setAiMsg("依頼に失敗しました");}}}>{aiBusy?"依頼中…数分お待ちください":"おすすめ候補を調べてもらう"}</Button>
-              <Button variant="ghost" block disabled={aiBusy} onClick={async()=>{setAiBusy(true); setTimeout(()=>setAiBusy(false),60000); try{await roomRef().collection("meta").doc("aiSignal").set({pending:true,requestId:Date.now().toString(36)+Math.random().toString(36).slice(2,8),at:Date.now(),tripId:cur.id,title:cur.title,date:cur.date,kind:"course"}); setAiMsg("コース作成を依頼しました。数分お待ちください");}catch(e){setAiMsg("依頼に失敗しました");}}}>コースを作ってもらう</Button>
-              {aiMsg && <div className="note">{aiMsg}</div>}
-            </details>
+            <div className="note">{candidates.length===0 && stops.length===0 ? "まず、行きたい場所を集めましょう。" : stops.length>=2 ? "行く場所が決まったら、コースを作成できます。" : "候補から、二人で行きたい場所を選びましょう。"}</div>
+            <div style={{fontWeight:700,margin:"12px 0 6px",display:"flex",alignItems:"center",gap:6}}><span style={{opacity:.6}}>①</span><Icon name="bookmark" size={18}/>行きたい場所</div>
             <TripImportPanel db={db} roomRef={roomRef} tripsCol={tripsCol} cur={cur} />
+            {candidates.length>0 && <div><div style={{fontWeight:700,marginBottom:6}}>候補</div>{(()=>{const embedIdx=candidates.map((c,i)=>isIg(c.url)?i:-1).filter(i=>i>=0).slice(0,3); return candidates.map((st,i)=>(<CandidateCard key={i} st={st} embedOn={embedIdx.includes(i)} onSelect={async()=>await saveAll(cur,[...stops,{...st,status:"planned"},...candidates.filter((_,j)=>j!==i)])} onDelete={async()=>await saveAll(cur,[...stops,...candidates.filter((_,j)=>j!==i)])}/>));})()}</div>}
+              <Button variant="primary" block disabled={aiBusy} onClick={async()=>{setAiBusy(true); setTimeout(()=>setAiBusy(false),60000); try{await roomRef().collection("meta").doc("aiSignal").set({pending:true,requestId:Date.now().toString(36)+Math.random().toString(36).slice(2,8),at:Date.now(),tripId:cur.id,title:cur.title,date:cur.date,kind:"candidates"}); setAiMsg("おすすめ候補を探しています。数分お待ちください");}catch(e){setAiMsg("依頼に失敗しました");}}}>{aiBusy?"依頼中…数分お待ちください":"おすすめ候補を探す"}</Button>
+              {aiMsg && <div className="note">{aiMsg}</div>}
+            <details style={{margin:"12px 0"}}><summary style={{cursor:"pointer",fontWeight:700}}><Icon name="plus" />場所を追加</summary>
             <Field label="場所" htmlFor="stopName">
               <input id="stopName" className="input" type="text" placeholder="例：グラバー園" maxLength={60} value={stopForm.name} onChange={e=>setStopForm({...stopForm,name:e.target.value})} />
             </Field>
@@ -1944,7 +1922,7 @@ function App(){
             <Field label="何日目" htmlFor="stopDay">
               <input id="stopDay" className="input" type="number" min="1" max="30" value={stopForm.day} onChange={e=>setStopForm({...stopForm,day:e.target.value})} />
             </Field>
-            <details><summary style={{cursor:"pointer",fontWeight:700,margin:"8px 0"}}>詳細（任意）</summary>
+            <details><summary style={{cursor:"pointer",fontWeight:700,margin:"8px 0"}}>くわしく</summary>
             <Field label="メモ（任意）" htmlFor="stopMemo">
               <input id="stopMemo" className="input" type="text" placeholder="予約番号・集合場所など" maxLength={100} value={stopForm.memo} onChange={e=>setStopForm({...stopForm,memo:e.target.value})} />
             </Field>
@@ -1983,11 +1961,37 @@ function App(){
             <Button variant="primary" block disabled={!stopForm.name.trim()} onClick={async()=>{
               await saveStops(cur,[...stops,{name:stopForm.name.trim(),time:stopForm.time,day:Math.max(1,parseInt(stopForm.day)||1),memo:stopForm.memo.trim(),transport:stopForm.tmode?("["+stopForm.tmode+"] "+(stopForm.tdep?stopForm.tdep+"発 ":"")+(stopForm.tfrom||"")+(stopForm.tto?"→"+stopForm.tto:"")):"",stay:stopForm.stay,url:stopForm.url.trim(),kind:stopForm.kind,status:"planned"}]);
               setStopForm({name:"",time:"",day:stopForm.day,memo:"",transport:"",stay:"",url:"",kind:stopForm.kind,tmode:"",tdep:"",tfrom:"",tto:""});
-            }}><Icon name="plus" />計画に追加</Button>
+            }}><Icon name="plus" />行く場所に追加</Button>
             <Button variant="ghost" block disabled={!stopForm.name.trim()} onClick={async()=>{
               await saveAll(cur,[...stops,...candidates,{name:stopForm.name.trim(),time:"",day:1,memo:stopForm.memo.trim(),status:"candidate"}]);
               setStopForm({name:"",time:"",day:stopForm.day,memo:"",transport:""});
             }}>候補に追加</Button>
+            </details>
+            <div style={{fontWeight:700,margin:"12px 0 6px",display:"flex",alignItems:"center",gap:6}}><span style={{opacity:.6}}>②</span><Icon name="checkCircle" size={18}/>行く場所<span style={{opacity:.6}}>③</span><Icon name="calendar" size={18}/>旅行の日程</div>
+            {stops.length===0 && <div className="muted">まだ行く場所が決まっていません。候補から「これを選ぶ」で入れられます。</div>}
+            {stops.map((st,i)=>(
+              <div key={i}>
+                {(i===0 || (st.day||1)!==(stops[i-1].day||1)) && <div style={{fontWeight:700,margin:"12px 0 6px"}}>{st.day||1}日目</div>}
+                {i>0 && (st.day||1)===(stops[i-1].day||1) && <div className="note" style={{textAlign:"center"}}>
+                  ↓ <a href={"https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(stops[i-1].name)+"&destination="+encodeURIComponent(st.name)+"&travelmode=transit"} target="_blank" rel="noreferrer">Googleマップで移動時間を見る</a>
+                </div>}
+                <div className="mini" >
+                  <span>
+                    
+                    {st.time ? st.time+" " : ""}{st.kind ? "["+st.kind+"] " : ""}{st.name}
+                    {st.transport ? <div className="note">交通: {st.transport}</div> : null}{st.stay ? <div className="note">滞在: {st.stay}分</div> : null}{st.url ? <div className="note"><a href={st.url} target="_blank" rel="noreferrer">参考ページ</a></div> : null}{st.memo ? <div className="note">{st.memo}</div> : null}
+                  </span>
+                  <span>
+                    <button className="btn ghost" disabled={i===0} onClick={async()=>{const n=[...stops];[n[i-1],n[i]]=[n[i],n[i-1]];await saveStops(cur,n);}}>↑</button>
+                    <button className="btn ghost" disabled={i===stops.length-1} onClick={async()=>{const n=[...stops];[n[i+1],n[i]]=[n[i],n[i+1]];await saveStops(cur,n);}}>↓</button>
+                    <button className="btn ghost" onClick={async()=>await saveAll(cur,[...stops.filter((_,j)=>j!==i),...candidates,{...st,status:"candidate"}])}>候補に戻す</button>
+                    <button className="btn ghost" onClick={async()=>await saveStops(cur,stops.filter((_,j)=>j!==i))}>削除</button>
+                  </span>
+                </div>
+              </div>
+            ))}
+              <Button variant="ghost" block disabled={aiBusy} onClick={async()=>{setAiBusy(true); setTimeout(()=>setAiBusy(false),60000); try{await roomRef().collection("meta").doc("aiSignal").set({pending:true,requestId:Date.now().toString(36)+Math.random().toString(36).slice(2,8),at:Date.now(),tripId:cur.id,title:cur.title,date:cur.date,kind:"course"}); setAiMsg("コース作成を依頼しました。数分お待ちください");}catch(e){setAiMsg("依頼に失敗しました");}}}>コースを作成・整理する</Button>
+              {aiMsg && <div className="note">{aiMsg}</div>}
           </Card>)}
         </>);
       })()}
