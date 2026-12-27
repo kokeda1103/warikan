@@ -1961,7 +1961,7 @@ function App(){
               setStopForm({name:"",time:"",day:stopForm.day,memo:"",transport:""});
             }}>候補に追加</Button>
             </details>
-            <div style={{fontWeight:700,margin:"12px 0 6px",display:"flex",alignItems:"center",gap:6}}><span style={{opacity:.6}}>②</span><Icon name="checkCircle" size={18}/>行く場所<span style={{opacity:.6}}>③</span><Icon name="calendar" size={18}/>旅行の日程</div>
+            <div className="accent-frame" style={{fontWeight:700,margin:"12px 0 6px",display:"flex",alignItems:"center",gap:6}}><span style={{opacity:.6}}>②</span><Icon name="checkCircle" size={18}/>行く場所<span style={{opacity:.6}}>③</span><Icon name="calendar" size={18}/>旅行の日程</div>
             {stops.length===0 && <div className="muted">まだ行く場所が決まっていません。候補から「これを選ぶ」で入れられます。</div>}
             {stops.map((st,i)=>(
               <div key={i}>

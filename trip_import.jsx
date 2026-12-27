@@ -231,7 +231,7 @@ function TripImportPanel({ db, roomRef, tripsCol, cur }) {
       
       {pending.length === 0 && <div className="muted">新しく届いた候補はありません</div>}
       {pending.map(p => (
-        <div key={p.id} className="mini">
+        <div key={p.id} className="mini accent-edge">
           <span>
             <a href={p.url} target="_blank" rel="noopener noreferrer">{p.name}</a>
             <div className="note">{p.kind}{p.memo ? " / " + p.memo : ""}</div>

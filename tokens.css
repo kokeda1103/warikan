@@ -15,6 +15,7 @@
   --primary:#0F172A;
   --primary-text:#FFFFFF;
   --gain:#059669;
+  --accent:#EA7A1F;
   --gain-bg:#ECFDF5;
   --gain-text:#047857;
   --loss:#EF4444;
@@ -238,3 +239,6 @@ details.sett summary::-webkit-details-marker{display:none}
 .cat-chip{min-height:44px;padding:0 16px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;cursor:pointer}
 .cat-chip.on{background:var(--fill);border-color:var(--sub)}
 .amount-s{text-align:right}
+
+.accent-frame{border:1.5px solid var(--accent);border-radius:12px;padding:6px 10px}
+.accent-edge{box-shadow:inset 3px 0 0 var(--accent)}
