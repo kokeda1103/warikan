@@ -1,5 +1,5 @@
-const CACHE = "warikan-cloud-v45";
-const FILES = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./tokens.css", "./ui.jsx", "./app.jsx"];
+const CACHE = "warikan-cloud-v46";
+const FILES = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./tokens.css", "./ui.jsx", "./trip_import.jsx", "./app.jsx"];
 
 // キャッシュしてよい外部配信元（ライブラリのみ）
 const CDN_HOSTS = ["www.gstatic.com", "cdnjs.cloudflare.com"];

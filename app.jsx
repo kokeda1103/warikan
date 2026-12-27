@@ -1940,6 +1940,7 @@ function App(){
               <Button variant="ghost" block disabled={!aiText.trim()} onClick={async()=>{try{const arr=JSON.parse(aiText); const list=(Array.isArray(arr)?arr:[]).filter(x=>x&&x.name).map(x=>({name:String(x.name).slice(0,60),time:String(x.time||""),day:Number(x.day)||1,memo:String(x.memo||""),status:"planned"})); if(!list.length){setAiMsg("取り込めるコースがありませんでした");return;} await saveAll(cur,[...list,...candidates.filter(c=>!list.some(l=>l.name===c.name))]); setAiText(""); setAiMsg("コース"+list.length+"件を計画に入れました");}catch(e){setAiMsg("JSONの形が違うみたいです");}}}>コースJSONを計画に取り込む</Button>
               {aiMsg && <div className="note">{aiMsg}</div>}
             </details>
+            <TripImportPanel db={db} roomRef={roomRef} tripsCol={tripsCol} cur={cur} />
             <Field label="場所" htmlFor="stopName">
               <input id="stopName" className="input" type="text" placeholder="例：グラバー園" maxLength={60} value={stopForm.name} onChange={e=>setStopForm({...stopForm,name:e.target.value})} />
             </Field>
