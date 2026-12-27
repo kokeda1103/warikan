@@ -711,7 +711,7 @@ function App(){
   const [tripError, setTripError] = useState("");
   const [tripForm, setTripForm] = useState({title:"", date: todayStr()});
   const [aiMsg, setAiMsg] = useState(""); const [aiBusy, setAiBusy] = useState(false); const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:"", stay:"", url:"", kind:"観光", tmode:"", tdep:"", tfrom:"", tto:""});
-  const [selTrip, setSelTrip] = useState("");
+  const [selTrip, setSelTrip] = useState(""); const [tripView, setTripView] = useState("list"); const [showNewTrip, setShowNewTrip] = useState(false); const [tripMenuOpen, setTripMenuOpen] = useState(false);
   const [hhMonth, setHhMonth] = useState(monthStr());
   const [hhBusy, setHhBusy] = useState("");
   const [hhForm, setHhForm] = useState({date: todayStr(), category: HCATS[3], amount: "", payer: "card", memo: ""});
@@ -1874,7 +1874,7 @@ function App(){
       )}
 
       {page === "trip" && (() => {
-        const cur = trips.find(t => t.id === selTrip) || trips[0];
+        const cur = tripView==="detail" ? (trips.find(t => t.id === selTrip) || null) : null; const today=todayStr(); const upcomingList=trips.filter(t=>!t.date||t.date>=today).sort((a,b)=>{if(a.date&&b.date)return a.date<b.date?-1:1; if(!!a.date!==!!b.date)return a.date?-1:1; return (b.createdAt||0)-(a.createdAt||0);}); const pastList=trips.filter(t=>t.date&&t.date<today).sort((a,b)=>b.date.localeCompare(a.date)); const tripCounts=t=>{try{const a=JSON.parse(t.stopsJson||"[]");return [a.filter(s=>s.status!=="candidate").length,a.filter(s=>s.status==="candidate").length];}catch(e){return [0,0];}}; const tripRow=t=>{const c=tripCounts(t);return (<button key={t.id} className="btn ghost" style={{display:"block",width:"100%",textAlign:"left",marginBottom:6}} onClick={()=>{setSelTrip(t.id);setTripView("detail");setTripMenuOpen(false);}}>{t.title||"（無題）"}<div className="note">{t.date||"日程未定"}　行く場所 {c[0]}件 ・ 候補 {c[1]}件</div></button>);};
         const allStops = cur ? (() => { try { return JSON.parse(cur.stopsJson || "[]"); } catch(e){ return []; } })() : [];
         const stops = allStops.filter(x=>x.status!=="candidate");
         const candidates = allStops.filter(x=>x.status==="candidate");
@@ -1882,26 +1882,20 @@ function App(){
         const saveAll = async (trip, next) => { await tripsCol().doc(trip.id).update({stopsJson: JSON.stringify(next), updatedAt: Date.now()}); };
         return (<>
           {tripError && <div className="err" role="alert">{tripError}</div>}
-          <Card title="旅行ルート">
-            {trips.length === 0 && <div className="muted">まだ旅行がありません。下から追加してください。</div>}
-            {trips.map(t => (
-              <div key={t.id} className="mini">
-                <button className="btn ghost" style={cur && cur.id===t.id?{fontWeight:700}:{opacity:.7}} onClick={()=>setSelTrip(t.id)}>{t.date} {t.title}</button>
-                <button className="btn ghost" onClick={async()=>{ if(window.confirm("この旅行を削除しますか？")) await tripsCol().doc(t.id).delete(); }}>削除</button>
-              </div>
-            ))}
-            <Field label="旅行名" htmlFor="tripTitle">
-              <input id="tripTitle" className="input" type="text" placeholder="例：週末旅行" maxLength={60} value={tripForm.title} onChange={e=>setTripForm({...tripForm,title:e.target.value})} />
-            </Field>
-            <Field label="日付" htmlFor="tripDate">
-              <input id="tripDate" className="input" type="date" value={tripForm.date} onChange={e=>setTripForm({...tripForm,date:e.target.value})} />
-            </Field>
-            <Button variant="primary" block disabled={!tripForm.title.trim()} onClick={async()=>{
-              const now=Date.now();
-              const ref=await tripsCol().add({title:tripForm.title.trim(),date:tripForm.date,stopsJson:"[]",createdAt:now,updatedAt:now});
-              setSelTrip(ref.id); setTripForm({title:"",date:todayStr()});
-            }}><Icon name="plus" />旅行を追加</Button>
-          </Card>
+          {tripView==="list" && (
+          <Card title="旅行">
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><span className="note">{trips.length}件</span><Button variant="primary" onClick={()=>setShowNewTrip(v=>!v)}><Icon name="plus" />新しい旅行</Button></div>
+            {showNewTrip && (<>
+            <Field label="旅行名" htmlFor="tripTitle"><input id="tripTitle" className="input" type="text" placeholder="例：週末旅行" maxLength={60} value={tripForm.title} onChange={e=>setTripForm({...tripForm,title:e.target.value})} /></Field>
+            <Field label="日付（任意）" htmlFor="tripDate"><input id="tripDate" className="input" type="date" value={tripForm.date} onChange={e=>setTripForm({...tripForm,date:e.target.value})} /></Field>
+            <Button variant="primary" block disabled={!tripForm.title.trim()} onClick={async()=>{const now=Date.now();const ref=await tripsCol().add({title:tripForm.title.trim(),date:tripForm.date||"",stopsJson:"[]",createdAt:now,updatedAt:now});setSelTrip(ref.id);setTripForm({title:"",date:""});setShowNewTrip(false);setTripView("detail");}}><Icon name="plus" />作成して開く</Button>
+            </>)}
+            {trips.length===0 && <div className="muted">まだ旅行がありません。「新しい旅行」から作ってください。</div>}
+            {upcomingList.length>0 && <div style={{fontWeight:700,margin:"12px 0 6px"}}>これからの旅行</div>}
+            {upcomingList.map(tripRow)}
+            {pastList.length>0 && <details style={{marginTop:12}}><summary style={{cursor:"pointer",fontWeight:700}}>過去の旅行（{pastList.length}件）</summary>{pastList.map(tripRow)}</details>}
+          </Card>)}
+          {tripView==="detail" && cur && (<div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><button className="btn ghost" onClick={()=>setTripView("list")}>← 旅行一覧</button><span><button className="btn ghost" onClick={()=>setTripMenuOpen(v=>!v)}>…</button>{tripMenuOpen && <button className="btn ghost" onClick={async()=>{if(window.confirm("「"+cur.title+"」を削除します。候補・行く場所も一緒に消えます。")){await tripsCol().doc(cur.id).delete();setTripMenuOpen(false);setTripView("list");}}}>この旅行を削除</button>}</span></div>)}
           {cur && (
           <Card title={cur.title + " のルート"}>
             <div className="note">{candidates.length===0 && stops.length===0 ? "まず、行きたい場所を集めましょう。" : stops.length>=2 ? "行く場所が決まったら、コースを作成できます。" : "候補から、二人で行きたい場所を選びましょう。"}</div>
