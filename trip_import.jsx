@@ -214,7 +214,9 @@ function TripImportPanel({ db, roomRef, tripsCol, cur }) {
   };
 
   return (
-    <Card title="旅行候補を取り込む（保留）">
+    <Card title="AIのおすすめ候補（保留）">
+      <details>
+        <summary style={{fontSize:12,opacity:0.7,cursor:"pointer"}}>取り込み（Muse用）</summary>
       <div className="note">Museなどで作ったJSONを貼ってください。確認後に保留へ入り、二人が「これを選ぶ」と旅行に入ります。</div>
       <Field label="取り込みJSON" htmlFor="tripImportJson">
         <textarea id="tripImportJson" className="input" rows={5}
@@ -224,6 +226,7 @@ function TripImportPanel({ db, roomRef, tripsCol, cur }) {
       <Button variant="primary" block disabled={busy || !text.trim()} onClick={onImport}>検証して保留に入れる</Button>
       {errors.map((e, i) => <div key={i} className="err" role="alert">{e}</div>)}
       {msg && <div className="note">{msg}</div>}
+      </details>
       <div style={{fontWeight:700,margin:"12px 0 6px"}}>保留（この旅行）</div>
       {pending.length === 0 && <div className="muted">保留はありません</div>}
       {pending.map(p => (
