@@ -246,3 +246,25 @@ function TripImportPanel({ db, roomRef, tripsCol, cur , onCountChange}) {
     </div>
   );
 }
+
+// 探索依頼の進行表示（10_旅行候補取り込み仕様 / 11_旅行タブ画面仕様 段階2）
+const INGEST_STALE_MS = 10 * 60 * 1000;
+function describeBatch(batch, nowMs, requestAtMs) {
+  const now = nowMs || Date.now();
+  if (!batch) {
+    if (requestAtMs && now - requestAtMs > INGEST_STALE_MS)
+      return { kind: "fail", busy: false, text: "うまく探せませんでした。もう一度押せます。" };
+    return { kind: "waiting", busy: true, text: "探しています…（このままほかの画面に移っても大丈夫です）" };
+  }
+  const n = batch.acceptedCount || 0;
+  if (batch.status === "done")
+    return { kind: "done", busy: false, text: "新しい候補が" + n + "件届きました" };
+  if (batch.status === "failed")
+    return { kind: "fail", busy: false, text: "うまく探せませんでした。もう一度押せます。" };
+  if (now - (batch.updatedAt || 0) > INGEST_STALE_MS) {
+    return n > 0
+      ? { kind: "stopped", busy: false, text: "途中で止まりました。届いた" + n + "件は残っています。" }
+      : { kind: "fail", busy: false, text: "うまく探せませんでした。もう一度押せます。" };
+  }
+  return { kind: "running", busy: true, text: "探しています…（" + n + "/3件 届きました）" };
+}
