@@ -644,6 +644,28 @@ function downloadCsv(filename, rows){
 }
 
 const roomRef = () => db.collection("rooms").doc(ROOM);
+const TRIP_REQUEST_URL = "https://ingest-trip-candidates-983438875360.asia-northeast1.run.app/request";
+const TRIP_REQ_ERR = {
+  busy: "前の依頼を処理中です。少し待ってからもう一度押してください。",
+  too_fast: "続けて押せません。少し待ってからもう一度押してください。",
+  daily_limit: "今日の依頼上限（5回）に達しました。明日もう一度押せます。",
+  disabled: "現在、AIによる候補探しは停止しています。",
+  unauthorized: "ログインし直してからもう一度押してください。",
+};
+const newIdemKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+async function requestTripAi(kind, tripId){
+  const user = auth.currentUser;
+  if(!user) throw new Error("unauthorized");
+  const token = await user.getIdToken();
+  const res = await fetch(TRIP_REQUEST_URL, {
+    method: "POST", cache: "no-store",
+    headers: {"Content-Type": "application/json", "Authorization": "Bearer " + token},
+    body: JSON.stringify({tripId, kind, idempotencyKey: newIdemKey()})
+  });
+  const data = await res.json().catch(() => ({}));
+  if(!res.ok) throw new Error(data.error || "request_failed");
+  return data;
+}
 const itemsCol = () => roomRef().collection("items");
 const settleCol = () => roomRef().collection("settlements");
 const metaDoc = name => roomRef().collection("meta").doc(name);
@@ -710,7 +732,7 @@ function App(){
   const [trips, setTrips] = useState([]);
   const [tripError, setTripError] = useState("");
   const [tripForm, setTripForm] = useState({title:"", date: todayStr()});
-  const [aiMsg, setAiMsg] = useState(""); const [aiBusy, setAiBusy] = useState(false); const [pendingCount, setPendingCount] = useState(0); const [aiReq, setAiReq] = useState(null); const [aiTick, setAiTick] = useState(0); useEffect(()=>{ if(!aiReq) return; const t=setInterval(()=>setAiTick(v=>v+1),15000); return ()=>clearInterval(t); },[aiReq]); const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:"", stay:"", url:"", kind:"観光", tmode:"", tdep:"", tfrom:"", tto:""});
+  const [aiMsg, setAiMsg] = useState(""); const [reqBusy, setReqBusy] = useState(false); const [candMsg, setCandMsg] = useState(""); const [aiBusy, setAiBusy] = useState(false); const [pendingCount, setPendingCount] = useState(0); const [aiReq, setAiReq] = useState(null); const [aiTick, setAiTick] = useState(0); useEffect(()=>{ if(!aiReq) return; const t=setInterval(()=>setAiTick(v=>v+1),15000); return ()=>clearInterval(t); },[aiReq]); const [stopForm, setStopForm] = useState({name:"", time:"", day:"1", memo:"", transport:"", stay:"", url:"", kind:"観光", tmode:"", tdep:"", tfrom:"", tto:""});
   const [selTrip, setSelTrip] = useState(""); const [tripView, setTripView] = useState("list"); const [showNewTrip, setShowNewTrip] = useState(false); const [tripMenuOpen, setTripMenuOpen] = useState(false);
   const [hhMonth, setHhMonth] = useState(monthStr());
   const [hhBusy, setHhBusy] = useState("");
@@ -1916,18 +1938,17 @@ function App(){
                 const ab = isCand ? ingestBatches.find(b => b.id === aiReq.requestId) : null;
                 const ps = isCand ? describeBatch(ab, Date.now(), aiReq.at) : null;
                 return (<>
-                  <Button variant="primary" block disabled={!!(ps && ps.busy)} onClick={async()=>{
-                    const rid = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-                    setAiReq({kind:"candidates", requestId: rid, at: Date.now()});
-                    setAiMsg("");
+                  <Button variant="primary" block disabled={reqBusy || !!(ps && ps.busy)} onClick={async()=>{
+                    setReqBusy(true); setCandMsg("");
                     try{
-                      await roomRef().collection("meta").doc("aiSignal").set({pending:true, requestId: rid, at: Date.now(), tripId: cur.id, title: cur.title, date: cur.date, kind: "candidates"});
+                      const r = await requestTripAi("candidates", cur.id);
+                      setAiReq({kind:"candidates", requestId: r.requestId, at: Date.now()});
                     }catch(e){
-                      setAiReq(null);
-                      setAiMsg("依頼に失敗しました");
-                    }
-                  }}>{ps && ps.busy ? "探しています…" : "おすすめ候補を探す"}</Button>
+                      setCandMsg(TRIP_REQ_ERR[e.message] || "依頼に失敗しました。通信環境を確認して、もう一度押してください。");
+                    }finally{ setReqBusy(false); }
+                  }}>{reqBusy ? "依頼中…" : ps && ps.busy ? "探しています…" : "おすすめ候補を探す"}</Button>
                   {ps && <div className="note" role="status" aria-live="polite">{ps.text}</div>}
+                  {candMsg && <div className="note" role="alert">{candMsg}</div>}
                 </>);
               })()}
             <details style={{margin:"12px 0"}}><summary style={{cursor:"pointer",fontWeight:700}}><Icon name="plus" />場所を追加</summary>
@@ -2010,7 +2031,15 @@ function App(){
                 </div>
               </div>
             ))}
-              <Button variant="ghost" block disabled={aiBusy} onClick={async()=>{setAiBusy(true); setTimeout(()=>setAiBusy(false),60000); try{await roomRef().collection("meta").doc("aiSignal").set({pending:true,requestId:Date.now().toString(36)+Math.random().toString(36).slice(2,8),at:Date.now(),tripId:cur.id,title:cur.title,date:cur.date,kind:"course"}); setAiMsg("コース作成を依頼しました。数分お待ちください");}catch(e){setAiMsg("依頼に失敗しました");}}}>コースを作成・整理する</Button>
+              <Button variant="ghost" block disabled={aiBusy} onClick={async()=>{
+                setAiBusy(true); setAiMsg("");
+                try{
+                  await requestTripAi("course", cur.id);
+                  setAiMsg("コース作成を依頼しました。数分お待ちください");
+                }catch(e){
+                  setAiMsg(TRIP_REQ_ERR[e.message] || "依頼に失敗しました");
+                }finally{ setAiBusy(false); }
+              }}>コースを作成・整理する</Button>
               {aiMsg && <div className="note">{aiMsg}</div>}
           </Card>)}
         </>);
