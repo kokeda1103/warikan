@@ -105,6 +105,13 @@ function fixedPostingDate(yyyyMm, dueDay){
   const d = Math.min(Math.max(1, dueDay || 1), last);
   return `${yyyyMm}-${pad(d)}`;
 }
+// 表示月を中心にした月の候補（過去12か月〜未来3か月）
+const shiftMonth = (yyyyMm, n) => {
+  const [y, m] = yyyyMm.split("-").map(Number);
+  const d = new Date(y, m - 1 + n, 1);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+};
+const monthWindow = center => Array.from({length: 16}, (_, i) => shiftMonth(center, i - 12));
 // 表示中の月の集計（合計・項目別・支払い元別・固定/変動別・予算使用率）
 function householdSummary(expenses, yyyyMm, budget){
   const list = expenses.filter(e => String(e.date || "").slice(0, 7) === yyyyMm);
@@ -740,6 +747,7 @@ function App(){
   const [hhFormErr, setHhFormErr] = useState("");
   const [fxForm, setFxForm] = useState({name: "", category: HCATS[0], amount: "", payer: "card", dueDay: "1"});
   const [monthlyForm, setMonthlyForm] = useState({});
+  const [monthlyTouched, setMonthlyTouched] = useState({month: "", keys: {}});
   const [monthlyErr, setMonthlyErr] = useState("");
   const [fxFormErr, setFxFormErr] = useState("");
 
@@ -1109,19 +1117,27 @@ function App(){
   const hhSummary = useMemo(() => householdSummary(hhExpenses, hhMonth, hhBudget),
     [hhExpenses, hhMonth, hhBudget]);
   const hhMonths = useMemo(() => {
-    const set = new Set(hhExpenses.map(e => String(e.date || "").slice(0, 7)).filter(Boolean));
-    set.add(monthStr());
-    return [...set].sort().reverse();
-  }, [hhExpenses]);
-  const payerLabel = v => v === "card" ? "共通カード" : label(v);
-  useEffect(() => {
-    const d = {};
-    FIXED_ITEMS.forEach(it => {
-      const e = hhExpenses.find(x => x.id === `monthly_${it.key}_${hhMonth}`);
-      d[it.key] = e ? String(e.amount) : "";
+    const set = new Set(monthWindow(monthStr()));
+    hhExpenses.forEach(e => {
+      const m = String(e.date || "").slice(0, 7);
+      if(/^\d{4}-\d{2}$/.test(m)) set.add(m);
     });
-    setMonthlyForm(d); setMonthlyErr("");
-  }, [hhMonth]);
+    set.add(hhMonth);
+    return [...set].sort().reverse();
+  }, [hhExpenses, hhMonth]);
+  const payerLabel = v => v === "card" ? "共通カード" : label(v);
+  const touchedNow = monthlyTouched.month === hhMonth ? monthlyTouched.keys : {};
+  useEffect(() => {
+    setMonthlyForm(prev => {
+      const d = {};
+      FIXED_ITEMS.forEach(it => {
+        if(touchedNow[it.key]) { d[it.key] = prev[it.key] || ""; return; }
+        const e = hhExpenses.find(x => x.id === `monthly_${it.key}_${hhMonth}`);
+        d[it.key] = e ? String(e.amount) : "";
+      });
+      return d;
+    });
+  }, [hhExpenses, hhMonth, monthlyTouched]);
 
   const addHouseholdExpense = async () => {
     if(hhBusy) return;
@@ -1223,29 +1239,39 @@ function App(){
 
   const saveMonthly = async () => {
     if(hhBusy) return;
-    const entries = [];
+    const monthLabel = hhMonth.replace("-", "年") + "月";
+    const changes = [];
     for(const it of FIXED_ITEMS){
+      if(!touchedNow[it.key]) continue;
       const raw = (monthlyForm[it.key] || "").trim();
-      if(raw === ""){ entries.push({it, value: null}); continue; }
-      const parsed = parseAmount(raw);
-      if(parsed.error) return setMonthlyErr(`${it.label}: ${parsed.error}`);
-      entries.push({it, value: parsed.value});
+      let value = null;
+      if(raw !== ""){
+        const parsed = parseAmount(raw);
+        if(parsed.error) return setMonthlyErr(`${it.label}: ${parsed.error}`);
+        value = parsed.value;
+      }
+      const ref = hhExpensesCol().doc(`monthly_${it.key}_${hhMonth}`);
+      const existing = hhExpenses.find(x => x.id === ref.id);
+      const before = existing ? existing.amount : null;
+      if(before === value) continue;
+      changes.push({it, ref, existing, before, value});
     }
-    const changes = entries.filter(({it, value}) => {
-      const e = hhExpenses.find(x => x.id === `monthly_${it.key}_${hhMonth}`);
-      return e && e.amount !== value;
-    }).map(({it, value}) => {
-      const e = hhExpenses.find(x => x.id === `monthly_${it.key}_${hhMonth}`);
-      return `${it.label}: ${yen(e.amount)} → ${value === null ? "未入力" : yen(value)}`;
-    });
-    if(changes.length && !window.confirm(`すでに登録済みの金額が変わります。\n\n${changes.join("\n")}\n\n上書きしてよろしいですか？`)) return;
+    if(changes.length === 0){
+      setMonthlyErr("");
+      setNotice(`${monthLabel}分は変更がないため、保存しませんでした。`);
+      return;
+    }
+    const overwrites = changes.filter(c => c.before !== null);
+    if(overwrites.length && !window.confirm(
+      `${monthLabel}分の登録済みの金額が変わります。\n\n` +
+      overwrites.map(c => `${c.it.label}: ${yen(c.before)} → ${c.value === null ? "未入力" : yen(c.value)}`).join("\n") +
+      "\n\n上書きしてよろしいですか？")) return;
     setHhBusy("saveMonthly");
     try{
-      const now = Date.now(); const batch = db.batch();
-      entries.forEach(({it, value}) => {
-        const ref = hhExpensesCol().doc(`monthly_${it.key}_${hhMonth}`);
+      const now = Date.now();
+      const batch = db.batch();
+      changes.forEach(({it, ref, existing, value}) => {
         if(value === null){ batch.delete(ref); return; }
-        const existing = hhExpenses.find(x => x.id === ref.id);
         batch.set(ref, {
           date: `${hhMonth}-25`, category: it.category, amount: value,
           payer: it.key === "card" ? "card" : "A",
@@ -1254,8 +1280,9 @@ function App(){
           memo: it.key === "card" ? "共通カード請求" : it.label,
           createdAt: existing ? existing.createdAt : now, updatedAt: now});
       });
-      await batch.commit(); setMonthlyErr("");
-      setNotice(`${hhMonth.replace("-", "年")}月分を保存しました。`);
+      await batch.commit();
+      setMonthlyErr("");
+      setNotice(`${monthLabel}分を保存しました（${changes.length}項目）。`);
     }catch(e){ setMonthlyErr("保存に失敗しました。（" + e.code + "）"); }
     finally{ setHhBusy(""); }
   };
@@ -1841,7 +1868,7 @@ function App(){
             return (<>
           <Card title="生活費（固定費中心）">
             <Field label="月" htmlFor="hh-month">
-              <select id="hh-month" className="input" value={hhMonth} onChange={e => setHhMonth(e.target.value)}>
+              <select id="hh-month" className="input" value={hhMonth} onChange={e => { setHhMonth(e.target.value); setMonthlyErr(""); }}>
                 {hhMonths.map(m => <option key={m} value={m}>{m.replace("-", "年")}月</option>)}
               </select>
             </Field>
@@ -1864,14 +1891,19 @@ function App(){
               <Field key={it.key} label={`${it.label}（円）`} htmlFor={"mf-"+it.key}>
                 <input id={"mf-"+it.key} className="input" type="text" inputMode="numeric" placeholder="未入力"
                   value={monthlyForm[it.key] || ""}
-                  onChange={e => { setMonthlyForm({...monthlyForm, [it.key]: e.target.value}); setMonthlyErr(""); }} />
+                  onChange={e => {
+                    const v = e.target.value;
+                    setMonthlyForm(f => ({...f, [it.key]: v}));
+                    setMonthlyTouched(t => ({month: hhMonth, keys: {...(t.month === hhMonth ? t.keys : {}), [it.key]: true}}));
+                    setMonthlyErr("");
+                  }} />
               </Field>
             ))}
             {monthlyErr && <div className="item-note">{monthlyErr}</div>}
             <Button variant="primary" block onClick={saveMonthly} disabled={!!hhBusy}>
               <Icon name="check" />{hhBusy === "saveMonthly" ? "保存中…" : `${hhMonth.replace("-", "年")}月分を保存する`}
             </Button>
-            <div className="note">空欄で保存すると、その項目は未入力に戻ります。共通カードは自動取り込み希望のため、まずは手入力です。</div>
+            <div className="note">空欄にして保存した項目だけ未入力に戻ります。触っていない項目は変わりません。共通カードは自動取り込み希望のため、まずは手入力です。</div>
           </Card>
 
           <Card title="推移">
